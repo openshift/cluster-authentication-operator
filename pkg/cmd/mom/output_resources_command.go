@@ -34,6 +34,7 @@ func runOutputResources(ctx context.Context) (*libraryoutputresources.OutputReso
 				libraryoutputresources.ExactDeployment("openshift-oauth-apiserver", "apiserver"),
 				libraryoutputresources.ExactSecret("openshift-authentication", "v4-0-config-system-session"),
 				libraryoutputresources.ExactSecret("openshift-authentication", "v4-0-config-system-ocp-branding-template"),
+				libraryoutputresources.ExactSecret("openshift-oauth-apiserver", "etcd-client"),
 				libraryoutputresources.ExactService("openshift-authentication", "oauth-openshift"),
 				libraryoutputresources.ExactServiceAccount("openshift-authentication", "oauth-openshift"),
 
