@@ -59,8 +59,8 @@ controllerResults:
   status: Succeeded
 - controllerName: TODO-metadataController
   errors:
-  - message: 'getting authentications.config.openshift.io/cluster: authentication.config.openshift.io
-      "cluster" not found'
+  - message: 'Unable to get cluster authentication config: getting authentications.config.openshift.io/cluster:
+      authentication.config.openshift.io "cluster" not found'
   status: Failed
 - controllerName: TODO-oauthClientsSwitchedController
   errors:
