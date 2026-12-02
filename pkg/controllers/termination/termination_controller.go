@@ -5,7 +5,6 @@ import (
 	"os"
 	"time"
 
-	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/klog/v2"
 
 	configv1 "github.com/openshift/api/config/v1"
@@ -32,7 +31,7 @@ func NewTerminationController(configInformer configinformers.SharedInformerFacto
 	}
 	return factory.New().WithInformers(
 		configInformer.Config().V1().ClusterVersions().Informer(),
-	).ResyncEvery(wait.Jitter(time.Minute, 1.0)).WithSync(c.sync).ToController("TerminationController", recorder.WithComponentSuffix("termination-controller"))
+	).WithAdaptiveResync(time.Minute, 30*time.Minute).WithSync(c.sync).ToController("TerminationController", recorder.WithComponentSuffix("termination-controller"))
 }
 
 func (c *terminationController) sync(ctx context.Context, syncCtx factory.SyncContext) error {
