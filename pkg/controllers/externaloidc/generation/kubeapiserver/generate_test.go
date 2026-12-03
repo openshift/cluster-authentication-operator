@@ -23,8 +23,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 	configv1 "github.com/openshift/api/config/v1"
-	"github.com/openshift/api/features"
-	"github.com/openshift/library-go/pkg/operator/configobserver/featuregates"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -115,6 +113,9 @@ var (
 						Claim:  "groups",
 						Prefix: ptr.To("oidc-group:"),
 					},
+					UID: apiserverv1beta1.ClaimOrExpression{
+						Claim: "sub",
+					},
 				},
 				ClaimValidationRules: []apiserverv1beta1.ClaimValidationRule{
 					{
@@ -171,7 +172,6 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 
 		expectedAuthConfig *apiserverv1beta1.AuthenticationConfiguration
 		expectError        bool
-		featureGates       featuregates.FeatureGate
 		configValidator    validationFunc
 	}{
 		{
@@ -179,39 +179,18 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 			auth:             baseAuthResource,
 			configMapIndexer: cache.Indexer(&everFailingIndexer{}),
 			expectError:      true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{},
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-			),
 		},
 		{
 			name:              "ca bundle configmap without required key",
 			auth:              baseAuthResource,
 			caBundleConfigMap: &caBundleConfigMapInvalidKey,
 			expectError:       true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{},
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-			),
 		},
 		{
 			name:              "ca bundle configmap with no data",
 			auth:              baseAuthResource,
 			caBundleConfigMap: &caBundleConfigMapNoData,
 			expectError:       true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{},
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-			),
 		},
 		{
 			name:              "auth config nil prefix when required",
@@ -228,13 +207,6 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 				},
 			}),
 			expectError: true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{},
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-			),
 		},
 		{
 			name:              "auth config invalid prefix policy",
@@ -250,13 +222,6 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 				},
 			}),
 			expectError: true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{},
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-			),
 		},
 		{
 			name:              "auth config with nil claim in validation rule",
@@ -278,13 +243,6 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 				},
 			}),
 			expectError: true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{},
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-			),
 		},
 		{
 			name:              "valid auth config",
@@ -302,13 +260,6 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 				},
 			}),
 			expectError: false,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{},
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-			),
 		},
 		{
 			name:              "valid auth config during generation, validator fails",
@@ -321,13 +272,6 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 				},
 			}),
 			expectError: true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{},
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-			),
 			configValidator: func(_ *apiserverv1beta1.AuthenticationConfiguration) error {
 				return errors.New("boom")
 			},
@@ -349,13 +293,6 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 				},
 			}),
 			expectError: false,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{},
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-			),
 		},
 		{
 			name:              "auth config with default prefix policy",
@@ -383,13 +320,6 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 				},
 			}),
 			expectError: false,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{},
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-			),
 		},
 		{
 			name:              "auth config with default prefix policy and username claim email",
@@ -417,13 +347,6 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 				},
 			}),
 			expectError: false,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{},
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-			),
 		},
 		{
 			name:              "auth config with no prefix policy",
@@ -451,13 +374,6 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 				},
 			}),
 			expectError: false,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{},
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-			),
 		},
 		{
 			name:              "auth config with username claim prefix",
@@ -488,13 +404,6 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 				},
 			}),
 			expectError: false,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{},
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-			),
 		},
 		{
 			name:              "auth config with empty string for username claim",
@@ -509,13 +418,6 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 				},
 			}),
 			expectError: true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{},
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-			),
 		},
 		{
 			name:              "auth config with no uid claim or expression",
@@ -528,15 +430,7 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 					}
 				},
 			}),
-			expectError: false,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-				[]configv1.FeatureGateName{},
-			),
-		},
+			expectError: false},
 		{
 			name:              "auth config with uid claim and expression",
 			caBundleConfigMap: &baseCABundleConfigMap,
@@ -550,15 +444,7 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 					}
 				},
 			}),
-			expectError: true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-				[]configv1.FeatureGateName{},
-			),
-		},
+			expectError: true},
 		{
 			name:              "auth config with uid expression",
 			caBundleConfigMap: &baseCABundleConfigMap,
@@ -580,15 +466,7 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 					}
 				},
 			}),
-			expectError: false,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-				[]configv1.FeatureGateName{},
-			),
-		},
+			expectError: false},
 		{
 			name:              "auth config with extra missing key",
 			caBundleConfigMap: &baseCABundleConfigMap,
@@ -603,15 +481,7 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 					}
 				},
 			}),
-			expectError: true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-				[]configv1.FeatureGateName{},
-			),
-		},
+			expectError: true},
 		{
 			name:              "auth config with extra missing valueExpression",
 			caBundleConfigMap: &baseCABundleConfigMap,
@@ -626,15 +496,7 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 					}
 				},
 			}),
-			expectError: true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-				[]configv1.FeatureGateName{},
-			),
-		},
+			expectError: true},
 		{
 			name:              "auth config with valid extra mappings",
 			caBundleConfigMap: &baseCABundleConfigMap,
@@ -663,15 +525,7 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 					}
 				},
 			}),
-			expectError: false,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-				[]configv1.FeatureGateName{},
-			),
-		},
+			expectError: false},
 		{
 			name: "invalid discovery URL (http instead of https)",
 			auth: *authWithUpdates(baseAuthResource, []func(auth *configv1.Authentication){
@@ -681,10 +535,6 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 			}),
 			caBundleConfigMap: &baseCABundleConfigMap, // ensure CA bundle exists
 			expectError:       true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{features.FeatureGateExternalOIDCWithUpstreamParity},
-				[]configv1.FeatureGateName{},
-			),
 		},
 		{
 			name: "invalid discovery URL (identical to issuer URL)",
@@ -696,10 +546,6 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 			}),
 			caBundleConfigMap: &baseCABundleConfigMap,
 			expectError:       true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{features.FeatureGateExternalOIDCWithUpstreamParity},
-				[]configv1.FeatureGateName{},
-			),
 		},
 		{
 			name: "invalid discovery URL (identical to issuer URL except trailing slash)",
@@ -711,10 +557,6 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 			}),
 			caBundleConfigMap: &baseCABundleConfigMap,
 			expectError:       true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{features.FeatureGateExternalOIDCWithUpstreamParity},
-				[]configv1.FeatureGateName{},
-			),
 		},
 		{
 			name: "invalid discovery URL (missing host)",
@@ -726,10 +568,6 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 			}),
 			caBundleConfigMap: &baseCABundleConfigMap,
 			expectError:       true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{features.FeatureGateExternalOIDCWithUpstreamParity},
-				[]configv1.FeatureGateName{},
-			),
 		},
 		{
 			name: "invalid discovery URL (contains user info)",
@@ -741,10 +579,6 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 			}),
 			caBundleConfigMap: &baseCABundleConfigMap,
 			expectError:       true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{features.FeatureGateExternalOIDCWithUpstreamParity},
-				[]configv1.FeatureGateName{},
-			),
 		},
 		{
 			name: "invalid discovery URL (contains query string)",
@@ -756,10 +590,6 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 			}),
 			caBundleConfigMap: &baseCABundleConfigMap,
 			expectError:       true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{features.FeatureGateExternalOIDCWithUpstreamParity},
-				[]configv1.FeatureGateName{},
-			),
 		},
 		{
 			name: "invalid discovery URL (contains fragment)",
@@ -771,10 +601,6 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 			}),
 			caBundleConfigMap: &baseCABundleConfigMap,
 			expectError:       true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{features.FeatureGateExternalOIDCWithUpstreamParity},
-				[]configv1.FeatureGateName{},
-			),
 		},
 		{
 			name: "invalid discovery URL (parse error)",
@@ -786,10 +612,6 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 			}),
 			caBundleConfigMap: &baseCABundleConfigMap,
 			expectError:       true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{features.FeatureGateExternalOIDCWithUpstreamParity},
-				[]configv1.FeatureGateName{},
-			),
 		},
 		{
 			name: "user validation rule invalid  expression",
@@ -804,10 +626,6 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 				},
 			}),
 			expectError: true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{features.FeatureGateExternalOIDCWithUpstreamParity},
-				[]configv1.FeatureGateName{},
-			),
 		},
 		{
 			name:              "auth config with invalid username expression, error",
@@ -821,15 +639,7 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 					}
 				},
 			}),
-			expectError: true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-				[]configv1.FeatureGateName{},
-			),
-		},
+			expectError: true},
 		{
 			name:              "auth config with invalid groups expression, error",
 			caBundleConfigMap: &baseCABundleConfigMap,
@@ -844,15 +654,7 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 					}
 				},
 			}),
-			expectError: true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-				[]configv1.FeatureGateName{},
-			),
-		},
+			expectError: true},
 		{
 			name:              "auth config with username expression mapping",
 			caBundleConfigMap: &baseCABundleConfigMap,
@@ -877,15 +679,7 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 					}
 				},
 			}),
-			expectError: false,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-				[]configv1.FeatureGateName{},
-			),
-		},
+			expectError: false},
 		{
 			name:              "auth config with groups expression mapping",
 			caBundleConfigMap: &baseCABundleConfigMap,
@@ -912,15 +706,7 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 					}
 				},
 			}),
-			expectError: false,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-				[]configv1.FeatureGateName{},
-			),
-		},
+			expectError: false},
 		{
 			name:              "auth config with username claim and expression both set, error",
 			caBundleConfigMap: &baseCABundleConfigMap,
@@ -934,15 +720,7 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 					}
 				},
 			}),
-			expectError: true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-				[]configv1.FeatureGateName{},
-			),
-		},
+			expectError: true},
 		{
 			name:              "auth config with groups claim and expression both set, error",
 			caBundleConfigMap: &baseCABundleConfigMap,
@@ -958,15 +736,7 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 					}
 				},
 			}),
-			expectError: true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-				[]configv1.FeatureGateName{},
-			),
-		},
+			expectError: true},
 		{
 			name:              "auth config with username expression and prefix set, error",
 			caBundleConfigMap: &baseCABundleConfigMap,
@@ -983,15 +753,7 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 					}
 				},
 			}),
-			expectError: true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-				[]configv1.FeatureGateName{},
-			),
-		},
+			expectError: true},
 		{
 			name:              "auth config with groups expression and prefix set, error",
 			caBundleConfigMap: &baseCABundleConfigMap,
@@ -1007,15 +769,7 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 					}
 				},
 			}),
-			expectError: true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-				[]configv1.FeatureGateName{},
-			),
-		},
+			expectError: true},
 		{
 			name:              "auth config with username expression using claims.email without claims.email_verified, error",
 			caBundleConfigMap: &baseCABundleConfigMap,
@@ -1028,15 +782,7 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 					}
 				},
 			}),
-			expectError: true,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-				[]configv1.FeatureGateName{},
-			),
-		},
+			expectError: true},
 		{
 			name:              "auth config with username expression using claims.email with claims.email_verified in claimValidationRule, success",
 			caBundleConfigMap: &baseCABundleConfigMap,
@@ -1076,15 +822,7 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 					}
 				},
 			}),
-			expectError: false,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-				[]configv1.FeatureGateName{},
-			),
-		},
+			expectError: false},
 		{
 			name:              "auth config with username expression using both claims.email and claims.email_verified, success",
 			caBundleConfigMap: &baseCABundleConfigMap,
@@ -1109,15 +847,7 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 					}
 				},
 			}),
-			expectError: false,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-				[]configv1.FeatureGateName{},
-			),
-		},
+			expectError: false},
 		{
 			name:              "auth config with username expression using claims.email with claims.email_verified in extra, success",
 			caBundleConfigMap: &baseCABundleConfigMap,
@@ -1156,15 +886,7 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 					}
 				},
 			}),
-			expectError: false,
-			featureGates: featuregates.NewFeatureGate(
-				[]configv1.FeatureGateName{
-					features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-					features.FeatureGateExternalOIDCWithUpstreamParity,
-				},
-				[]configv1.FeatureGateName{},
-			),
-		},
+			expectError: false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.configMapIndexer == nil {
@@ -1175,7 +897,7 @@ func TestAuthenticationConfigurationGeneratorGenerateAuthenticationConfiguration
 				tt.configMapIndexer.Add(tt.caBundleConfigMap)
 			}
 
-			c := NewAuthenticationConfigurationGenerator(corev1listers.NewConfigMapLister(tt.configMapIndexer), tt.featureGates)
+			c := NewAuthenticationConfigurationGenerator(corev1listers.NewConfigMapLister(tt.configMapIndexer))
 			c.validationFn = tt.configValidator
 
 			gotConfig, err := c.GenerateAuthenticationConfiguration(&tt.auth)
@@ -1335,6 +1057,9 @@ var (
 					Groups: apiserverv1beta1.PrefixedClaimOrExpression{
 						Claim:  "groups",
 						Prefix: ptr.To("oidc-group:"),
+					},
+					UID: apiserverv1beta1.ClaimOrExpression{
+						Claim: "sub",
 					},
 				},
 				ClaimValidationRules: []apiserverv1beta1.ClaimValidationRule{
