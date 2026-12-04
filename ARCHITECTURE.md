@@ -8,9 +8,9 @@ The operator's startup is organized into three preparation functions in `pkg/ope
 
 - **`prepareOauthOperator()`** — controllers for the OAuth server (deployment, routes, ingress, metadata, trust distribution)
 - **`prepareOauthAPIServerOperator()`** — controllers for the OAuth API server (workload, encryption, API services, CSR approval)
-- **`prepareExternalOIDC()`** — the External OIDC controller (feature-gated, manages auth-config for kube-apiserver and oauth-apiserver)
+- **`prepareExternalOIDC()`** — the External OIDC controller, which reconciles the `auth-config` ConfigMap based on the Authentication resource's `spec.type`
 
-Mode detection is handled by `authConfigChecker.OIDCAvailable()`, which inspects the `Authentication.config.openshift.io/cluster` resource. When External OIDC is enabled, the operator disables the default OAuth stack and configures the cluster to use an external OIDC provider instead. The existing OAuth stack is considered feature complete; future feature development is focused on External OIDC.
+Setting `spec.type` to `OIDC` on `Authentication.config.openshift.io/cluster` selects External OIDC mode. The operator uses `authConfigChecker.OIDCAvailable()` to check readiness before disabling the default OAuth stack. The existing OAuth stack is considered feature complete, and future feature development is focused on External OIDC.
 
 ## Operands
 
@@ -99,7 +99,7 @@ All controllers use the library-go factory pattern. They are synced once at star
 
 | Controller | Directory | Purpose |
 |---|---|---|
-| External OIDC | `pkg/controllers/externaloidc/` | Generates auth-config ConfigMap for kube-apiserver and oauth-apiserver when External OIDC is enabled |
+| External OIDC | `pkg/controllers/externaloidc/` | Generates the `auth-config` ConfigMap for kube-apiserver or oauth-apiserver when `spec.type` is `OIDC` and removes it for other authentication types |
 
 ## Config Observers
 
@@ -137,7 +137,6 @@ The following feature gates affect the operator's behavior, all related to Exter
 
 | Feature Gate | Effect |
 |---|---|
-| `ExternalOIDC` | Enables External OIDC mode; disables the default OAuth stack |
 | `ExternalOIDCWithUIDAndExtraClaimMappings` | Enables additional claim mappings (UID, extra claims) for OIDC providers |
 | `ExternalOIDCWithUpstreamParity` | Enables upstream-parity features for OIDC authentication |
 | `ExternalOIDCExternalClaimsSourcing` | Preserves the oauth-apiserver under OIDC (instead of deleting it) and enables external claims sourcing |

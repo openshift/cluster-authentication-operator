@@ -149,9 +149,7 @@ func CreateOperatorInputFromMOM(ctx context.Context, momInput libraryapplyconfig
 		eventRecorder:                eventRecorder,
 		clock:                        momInput.Clock,
 		featureGateAccessor: staticFeatureGateAccessor(
-			[]ocpconfigv1.FeatureGateName{
-				features.FeatureGateExternalOIDC,
-			},
+			[]ocpconfigv1.FeatureGateName{},
 			[]ocpconfigv1.FeatureGateName{
 				features.FeatureGateKMSEncryption,
 				features.FeatureGateExternalOIDCExternalClaimsSourcing,

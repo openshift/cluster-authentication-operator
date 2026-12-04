@@ -76,14 +76,6 @@ func testExternalOIDCWithKeycloak(ctx context.Context, t testing.TB) {
 	testClient.enabledFeatures, err = enabledFeatureGates(testCtx, testClient.configClient)
 	require.NoError(t, err)
 
-	requiredFeatures := []configv1.FeatureGateName{
-		features.FeatureGateExternalOIDC,
-		features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
-	}
-	if !testClient.enabledFeatures.HasAny(requiredFeatures...) {
-		t.Skipf("skipping as none of the feature gates in %v are enabled", requiredFeatures)
-	}
-
 	newExternalOIDCArchitectureEnabled := testClient.enabledFeatures.HasAny(
 		features.FeatureGateExternalOIDCAsWebhook,
 		features.FeatureGateExternalOIDCExternalClaimsSourcing,
