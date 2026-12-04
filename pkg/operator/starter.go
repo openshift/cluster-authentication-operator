@@ -11,7 +11,6 @@ import (
 	"github.com/openshift/multi-operator-manager/pkg/library/libraryapplyconfiguration"
 
 	configv1 "github.com/openshift/api/config/v1"
-	"github.com/openshift/api/features"
 	operatorv1 "github.com/openshift/api/operator/v1"
 	routev1 "github.com/openshift/api/route/v1"
 	"github.com/openshift/cluster-authentication-operator/bindata"
@@ -979,10 +978,6 @@ func prepareExternalOIDC(
 		featureGates, _ = featureGateAccessor.CurrentFeatureGates()
 	case <-time.After(1 * time.Minute):
 		return nil, nil, fmt.Errorf("timed out waiting for FeatureGate detection")
-	}
-
-	if !featureGates.Enabled(features.FeatureGateExternalOIDC) {
-		return nil, nil, nil
 	}
 
 	externalOIDCController := externaloidc.NewExternalOIDCController(
