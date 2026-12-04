@@ -187,7 +187,7 @@ func newAuthConfigGenerator(
 		}
 	}
 
-	kubeGenerator := kubeapiserver.NewAuthenticationConfigurationGenerator(configMapLister, featureGates)
+	kubeGenerator := kubeapiserver.NewAuthenticationConfigurationGenerator(configMapLister)
 	return func(auth *configv1.Authentication) (runtime.Object, error) {
 		return kubeGenerator.GenerateAuthenticationConfiguration(auth)
 	}

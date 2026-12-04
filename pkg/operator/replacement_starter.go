@@ -156,7 +156,6 @@ func CreateOperatorInputFromMOM(ctx context.Context, momInput libraryapplyconfig
 				features.FeatureGateKMSEncryption,
 				features.FeatureGateExternalOIDCExternalClaimsSourcing,
 				features.FeatureGateExternalOIDCAsWebhook,
-				features.FeatureGateAuthenticationComponentProxy,
 				features.FeatureGateAuthenticationComponentProxyExternalOIDC,
 				features.FeatureGateTLSGroupPreferences,
 			},
@@ -354,7 +353,7 @@ func CreateOperatorStarter(ctx context.Context, authOperatorInput *authenticatio
 	}
 
 	proxyResolverExternalOIDC := common.NewAuthProxyResolver(
-		authProxyEnabledFunc(featureGateAccessor, features.FeatureGateAuthenticationComponentProxy, features.FeatureGateAuthenticationComponentProxyExternalOIDC),
+		authProxyEnabledFunc(featureGateAccessor, features.FeatureGateAuthenticationComponentProxyExternalOIDC),
 		informerFactories.operatorInformer.Operator().V1().Authentications(),
 		informerFactories.kubeInformersForNamespaces.ConfigMapLister(),
 	)

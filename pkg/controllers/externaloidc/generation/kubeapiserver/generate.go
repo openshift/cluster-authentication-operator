@@ -13,8 +13,6 @@ import (
 	"time"
 
 	configv1 "github.com/openshift/api/config/v1"
-	"github.com/openshift/api/features"
-	"github.com/openshift/library-go/pkg/operator/configobserver/featuregates"
 	"github.com/openshift/library-go/pkg/operator/resource/retry"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -48,14 +46,12 @@ type validationFunc func(*apiserverv1beta1.AuthenticationConfiguration) error
 
 type AuthenticationConfigurationGenerator struct {
 	configMapLister corev1listers.ConfigMapLister
-	featureGates    featuregates.FeatureGate
 	validationFn    validationFunc
 }
 
-func NewAuthenticationConfigurationGenerator(cmlister corev1listers.ConfigMapLister, gates featuregates.FeatureGate) *AuthenticationConfigurationGenerator {
+func NewAuthenticationConfigurationGenerator(cmlister corev1listers.ConfigMapLister) *AuthenticationConfigurationGenerator {
 	return &AuthenticationConfigurationGenerator{
 		configMapLister: cmlister,
-		featureGates:    gates,
 		validationFn:    validateApiserverAuthenticationConfiguration,
 	}
 }
@@ -72,7 +68,7 @@ func (acg *AuthenticationConfigurationGenerator) GenerateAuthenticationConfigura
 
 	errs := []error{}
 	for _, provider := range auth.Spec.OIDCProviders {
-		jwt, err := generateJWTForProvider(provider, acg.configMapLister, acg.featureGates, auth.Spec.ServiceAccountIssuer)
+		jwt, err := generateJWTForProvider(provider, acg.configMapLister, auth.Spec.ServiceAccountIssuer)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -94,7 +90,7 @@ func (acg *AuthenticationConfigurationGenerator) GenerateAuthenticationConfigura
 	return authConfig, nil
 }
 
-func generateJWTForProvider(provider configv1.OIDCProvider, configMapLister corev1listers.ConfigMapLister, featureGates featuregates.FeatureGate, serviceAccountIssuer string) (apiserverv1beta1.JWTAuthenticator, error) {
+func generateJWTForProvider(provider configv1.OIDCProvider, configMapLister corev1listers.ConfigMapLister, serviceAccountIssuer string) (apiserverv1beta1.JWTAuthenticator, error) {
 	out := apiserverv1beta1.JWTAuthenticator{}
 
 	issuer, err := generateIssuer(provider.Issuer, configMapLister, serviceAccountIssuer)
@@ -104,7 +100,7 @@ func generateJWTForProvider(provider configv1.OIDCProvider, configMapLister core
 
 	state := &oidcGenerationState{}
 
-	claimMappings, err := generateClaimMappings(provider.ClaimMappings, issuer.URL, featureGates, state)
+	claimMappings, err := generateClaimMappings(provider.ClaimMappings, issuer.URL, state)
 	if err != nil {
 		return apiserverv1beta1.JWTAuthenticator{}, fmt.Errorf("generating claimMappings for provider %q: %v", provider.Name, err)
 	}
@@ -114,17 +110,14 @@ func generateJWTForProvider(provider configv1.OIDCProvider, configMapLister core
 		return apiserverv1beta1.JWTAuthenticator{}, fmt.Errorf("generating claimValidationRules for provider %q: %v", provider.Name, err)
 	}
 
-	if featureGates.Enabled(features.FeatureGateExternalOIDCWithUpstreamParity) {
-		if err := validateEmailVerifiedUsage(state); err != nil {
-			return apiserverv1beta1.JWTAuthenticator{}, fmt.Errorf("validating email claim usage for provider %q: %v", provider.Name, err)
-		}
-		var userValidationRules []apiserverv1beta1.UserValidationRule
-		userValidationRules, err = generateUserValidationRules(provider.UserValidationRules)
-		if err != nil {
-			return apiserverv1beta1.JWTAuthenticator{}, fmt.Errorf("generating userValidationRules for provider %q: %v", provider.Name, err)
-		}
-		out.UserValidationRules = userValidationRules
+	if err := validateEmailVerifiedUsage(state); err != nil {
+		return apiserverv1beta1.JWTAuthenticator{}, fmt.Errorf("validating email claim usage for provider %q: %v", provider.Name, err)
 	}
+	userValidationRules, err := generateUserValidationRules(provider.UserValidationRules)
+	if err != nil {
+		return apiserverv1beta1.JWTAuthenticator{}, fmt.Errorf("generating userValidationRules for provider %q: %v", provider.Name, err)
+	}
+	out.UserValidationRules = userValidationRules
 	out.Issuer = issuer
 	out.ClaimMappings = claimMappings
 	out.ClaimValidationRules = claimValidationRules
@@ -198,46 +191,41 @@ func getCertificateAuthorityFromConfigMap(name string, configMapLister corev1lis
 	return caData, nil
 }
 
-func generateClaimMappings(claimMappings configv1.TokenClaimMappings, issuerURL string, featureGates featuregates.FeatureGate, state *oidcGenerationState) (apiserverv1beta1.ClaimMappings, error) {
+func generateClaimMappings(claimMappings configv1.TokenClaimMappings, issuerURL string, state *oidcGenerationState) (apiserverv1beta1.ClaimMappings, error) {
 	out := apiserverv1beta1.ClaimMappings{}
 
-	username, usernameResult, err := generateUsernameClaimMapping(claimMappings.Username, issuerURL, featureGates)
+	username, usernameResult, err := generateUsernameClaimMapping(claimMappings.Username, issuerURL)
 	if err != nil {
 		return apiserverv1beta1.ClaimMappings{}, fmt.Errorf("generating username claim mapping: %v", err)
 	}
 	state.UsernameResult = usernameResult
 
-	groups, err := generateGroupsClaimMapping(claimMappings.Groups, featureGates)
+	groups, err := generateGroupsClaimMapping(claimMappings.Groups)
 	if err != nil {
 		return apiserverv1beta1.ClaimMappings{}, fmt.Errorf("generating group claim mapping: %v", err)
 	}
 	out.Username = username
 	out.Groups = groups
 
-	if featureGates.Enabled(features.FeatureGateExternalOIDCWithAdditionalClaimMappings) {
-		uid, err := generateUIDClaimMapping(claimMappings.UID)
-		if err != nil {
-			return apiserverv1beta1.ClaimMappings{}, fmt.Errorf("generating uid claim mapping: %v", err)
-		}
-
-		extras, extraResults, err := generateExtraClaimMapping(claimMappings.Extra...)
-		if err != nil {
-			return apiserverv1beta1.ClaimMappings{}, fmt.Errorf("generating extra claim mapping: %v", err)
-		}
-
-		out.UID = uid
-		out.Extra = extras
-		state.ExtraResults = extraResults
+	uid, err := generateUIDClaimMapping(claimMappings.UID)
+	if err != nil {
+		return apiserverv1beta1.ClaimMappings{}, fmt.Errorf("generating uid claim mapping: %v", err)
 	}
+
+	extras, extraResults, err := generateExtraClaimMapping(claimMappings.Extra...)
+	if err != nil {
+		return apiserverv1beta1.ClaimMappings{}, fmt.Errorf("generating extra claim mapping: %v", err)
+	}
+
+	out.UID = uid
+	out.Extra = extras
+	state.ExtraResults = extraResults
 
 	return out, nil
 }
 
-func generateUsernameClaimMapping(usernameClaimMapping configv1.UsernameClaimMapping, issuerURL string, featureGates featuregates.FeatureGate) (apiserverv1beta1.PrefixedClaimOrExpression, *authenticationcel.CompilationResult, error) {
-	if featureGates.Enabled(features.FeatureGateExternalOIDCWithUpstreamParity) {
-		return generateUsernameClaimMappingWithParity(usernameClaimMapping, issuerURL)
-	}
-	return generateUsernameClaimMappingLegacy(usernameClaimMapping, issuerURL)
+func generateUsernameClaimMapping(usernameClaimMapping configv1.UsernameClaimMapping, issuerURL string) (apiserverv1beta1.PrefixedClaimOrExpression, *authenticationcel.CompilationResult, error) {
+	return generateUsernameClaimMappingWithParity(usernameClaimMapping, issuerURL)
 }
 
 func generateUsernameClaimMappingWithParity(usernameClaimMapping configv1.UsernameClaimMapping, issuerURL string) (apiserverv1beta1.PrefixedClaimOrExpression, *authenticationcel.CompilationResult, error) {
@@ -293,54 +281,23 @@ func generateUsernameClaimMappingWithParity(usernameClaimMapping configv1.Userna
 	return out, nil, nil
 }
 
-func generateUsernameClaimMappingLegacy(usernameClaimMapping configv1.UsernameClaimMapping, issuerURL string) (apiserverv1beta1.PrefixedClaimOrExpression, *authenticationcel.CompilationResult, error) {
+func generateGroupsClaimMapping(groupsMapping configv1.PrefixedClaimMapping) (apiserverv1beta1.PrefixedClaimOrExpression, error) {
 	out := apiserverv1beta1.PrefixedClaimOrExpression{}
-
-	if len(usernameClaimMapping.Claim) == 0 {
-		return out, nil, fmt.Errorf("username claim is required but an empty value was provided")
+	if len(groupsMapping.Expression) > 0 && len(groupsMapping.Claim) > 0 {
+		return out, fmt.Errorf("groups claim mapping must not set both claim and expression")
 	}
-	out.Claim = usernameClaimMapping.Claim
-
-	switch usernameClaimMapping.PrefixPolicy {
-	case configv1.Prefix:
-		if usernameClaimMapping.Prefix == nil {
-			return out, nil, fmt.Errorf("nil username prefix while policy expects one")
-		}
-		out.Prefix = &usernameClaimMapping.Prefix.PrefixString
-	case configv1.NoPrefix:
-		out.Prefix = ptr.To("")
-	case configv1.NoOpinion:
-		prefix := ""
-		if usernameClaimMapping.Claim != "email" {
-			prefix = issuerURL + "#"
-		}
-		out.Prefix = &prefix
-	default:
-		return out, nil, fmt.Errorf("invalid username prefix policy: %s", usernameClaimMapping.PrefixPolicy)
+	if len(groupsMapping.Expression) > 0 && len(groupsMapping.Prefix) > 0 {
+		return apiserverv1beta1.PrefixedClaimOrExpression{}, fmt.Errorf("groups claim mapping must not set prefix when expression is set")
 	}
 
-	return out, nil, nil
-}
-
-func generateGroupsClaimMapping(groupsMapping configv1.PrefixedClaimMapping, featureGates featuregates.FeatureGate) (apiserverv1beta1.PrefixedClaimOrExpression, error) {
-	out := apiserverv1beta1.PrefixedClaimOrExpression{}
-	if featureGates.Enabled(features.FeatureGateExternalOIDCWithUpstreamParity) {
-		if len(groupsMapping.Expression) > 0 && len(groupsMapping.Claim) > 0 {
-			return out, fmt.Errorf("groups claim mapping must not set both claim and expression")
+	if len(groupsMapping.Expression) > 0 {
+		if _, err := validateClaimsCELExpression(&authenticationcel.ClaimMappingExpression{
+			Expression: groupsMapping.Expression,
+		}); err != nil {
+			return apiserverv1beta1.PrefixedClaimOrExpression{}, fmt.Errorf("invalid CEL expression: %v", err)
 		}
-		if len(groupsMapping.Expression) > 0 && len(groupsMapping.Prefix) > 0 {
-			return apiserverv1beta1.PrefixedClaimOrExpression{}, fmt.Errorf("groups claim mapping must not set prefix when expression is set")
-		}
-
-		if len(groupsMapping.Expression) > 0 {
-			if _, err := validateClaimsCELExpression(&authenticationcel.ClaimMappingExpression{
-				Expression: groupsMapping.Expression,
-			}); err != nil {
-				return apiserverv1beta1.PrefixedClaimOrExpression{}, fmt.Errorf("invalid CEL expression: %v", err)
-			}
-			out.Expression = groupsMapping.Expression
-			return out, nil
-		}
+		out.Expression = groupsMapping.Expression
+		return out, nil
 	}
 
 	out.Claim = groupsMapping.Claim
