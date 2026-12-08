@@ -78,7 +78,6 @@ func testExternalOIDCWithKeycloak(ctx context.Context, t testing.TB) {
 
 	requiredFeatures := []configv1.FeatureGateName{
 		features.FeatureGateExternalOIDC,
-		features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
 	}
 	if !testClient.enabledFeatures.HasAny(requiredFeatures...) {
 		t.Skipf("skipping as none of the feature gates in %v are enabled", requiredFeatures)
@@ -205,7 +204,6 @@ func testExternalOIDCWithKeycloak(ctx context.Context, t testing.TB) {
 					Expression: "^&*!@#^*(",
 				}
 			},
-			requireFeatureGates: []configv1.FeatureGateName{features.FeatureGateExternalOIDCWithAdditionalClaimMappings},
 		},
 		{
 			name: "uncompilable CEL expression for extras claim mapping",
@@ -217,7 +215,6 @@ func testExternalOIDCWithKeycloak(ctx context.Context, t testing.TB) {
 					},
 				}
 			},
-			requireFeatureGates: []configv1.FeatureGateName{features.FeatureGateExternalOIDCWithAdditionalClaimMappings},
 		},
 	}
 
@@ -788,11 +785,7 @@ func (tc *testClient) validateAuthConfigJSON(t testing.TB, ctx context.Context, 
 		certData = cm.Data["ca-bundle.crt"]
 	}
 
-	authConfigJSONTemplate := `{"kind":"AuthenticationConfiguration","apiVersion":"apiserver.config.k8s.io/v1beta1","jwt":[{"issuer":{"url":"%s","certificateAuthority":"%s","audiences":[%s],"audienceMatchPolicy":"MatchAny"},"claimMappings":{"username":{"claim":"%s","prefix":"%s"},"groups":{"claim":"%s","prefix":"%s"},"uid":{}}}]}`
-	// If the ExternalOIDCWithUIDAndExtraClaimMappings feature gate is enabled, default the uid claim to "sub"
-	if tc.enabledFeatures.Has(features.FeatureGateExternalOIDCWithAdditionalClaimMappings) {
-		authConfigJSONTemplate = `{"kind":"AuthenticationConfiguration","apiVersion":"apiserver.config.k8s.io/v1beta1","jwt":[{"issuer":{"url":"%s","certificateAuthority":"%s","audiences":[%s],"audienceMatchPolicy":"MatchAny"},"claimMappings":{"username":{"claim":"%s","prefix":"%s"},"groups":{"claim":"%s","prefix":"%s"},"uid":{"claim":"sub"}}}]}`
-	}
+	authConfigJSONTemplate := `{"kind":"AuthenticationConfiguration","apiVersion":"apiserver.config.k8s.io/v1beta1","jwt":[{"issuer":{"url":"%s","certificateAuthority":"%s","audiences":[%s],"audienceMatchPolicy":"MatchAny"},"claimMappings":{"username":{"claim":"%s","prefix":"%s"},"groups":{"claim":"%s","prefix":"%s"},"uid":{"claim":"sub"}}}]}`
 
 	expectedAuthConfigJSON := fmt.Sprintf(authConfigJSONTemplate,
 		idpURL,

@@ -663,8 +663,6 @@ func newMockAuthConfigGenerator[T runtime.Object](cfg T, err error) authConfigGe
 var allKnownGates = sets.New(
 	features.FeatureGateExternalOIDCAsWebhook,
 	features.FeatureGateExternalOIDCExternalClaimsSourcing,
-	features.FeatureGateExternalOIDCWithUpstreamParity,
-	features.FeatureGateExternalOIDCWithAdditionalClaimMappings,
 )
 
 // newTestFeatureGates builds a FeatureGate with the given gates enabled and all

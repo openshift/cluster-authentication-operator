@@ -147,7 +147,7 @@ func prepareOauthOperator(
 		featureGateAccessor,
 	)
 	proxyResolver := common.NewAuthProxyResolver(
-		authProxyEnabledFunc(featureGateAccessor, features.FeatureGateAuthenticationComponentProxy),
+		func() (bool, error) { return true, nil },
 		informerFactories.operatorInformer.Operator().V1().Authentications(),
 		informerFactories.kubeInformersForNamespaces.ConfigMapLister(),
 	)
@@ -981,7 +981,7 @@ func prepareExternalOIDC(
 		return nil, nil, fmt.Errorf("timed out waiting for FeatureGate detection")
 	}
 
-	if !(featureGates.Enabled(features.FeatureGateExternalOIDC) || featureGates.Enabled(features.FeatureGateExternalOIDCWithAdditionalClaimMappings) || featureGates.Enabled(features.FeatureGateExternalOIDCWithUpstreamParity)) {
+	if !featureGates.Enabled(features.FeatureGateExternalOIDC) {
 		return nil, nil, nil
 	}
 
