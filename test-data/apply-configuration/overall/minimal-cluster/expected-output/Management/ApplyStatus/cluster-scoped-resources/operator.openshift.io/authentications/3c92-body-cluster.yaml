@@ -1,0 +1,22 @@
+apiVersion: operator.openshift.io/v1
+kind: Authentication
+metadata:
+  name: cluster
+status:
+  conditions:
+  - lastTransitionTime: "2024-10-14T22:38:20Z"
+    message: 'Unable to get cluster authentication config: getting authentications.config.openshift.io/cluster:
+      authentication.config.openshift.io "cluster" not found'
+    reason: FailedGet
+    status: "True"
+    type: AuthConfigDegraded
+  - lastTransitionTime: "2024-10-14T22:38:20Z"
+    message: ""
+    reason: ""
+    status: "False"
+    type: IngressConfigDegraded
+  - lastTransitionTime: "2024-10-14T22:38:20Z"
+    message: ""
+    reason: ""
+    status: "False"
+    type: OAuthSystemMetadataDegraded
