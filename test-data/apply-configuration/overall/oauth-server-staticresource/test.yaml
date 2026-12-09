@@ -9,6 +9,7 @@ description: >
   
   input-dir:
     - config.openshift.io/clusterversions: required to "start the operator" (CreateOperatorStarter/prepareOauthOperator)
+    - config.openshift.io/authentications/cluster: required to determine the authentication mode
     - operator.openshift.io/authentications/cluster: required by the controller
 testType: ApplyConfiguration
 now: 2025-08-07T22:38:20Z

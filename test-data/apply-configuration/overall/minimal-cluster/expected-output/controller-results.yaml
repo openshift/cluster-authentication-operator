@@ -14,20 +14,11 @@ controllerResults:
 - controllerName: SecretRevisionPruneController
   status: Succeeded
 - controllerName: TODO-authRouteCheckController
-  errors:
-  - message: 'getting authentications.config.openshift.io/cluster: authentication.config.openshift.io
-      "cluster" not found'
-  status: Failed
+  status: Succeeded
 - controllerName: TODO-authServiceCheckController
-  errors:
-  - message: 'getting authentications.config.openshift.io/cluster: authentication.config.openshift.io
-      "cluster" not found'
-  status: Failed
+  status: Succeeded
 - controllerName: TODO-authServiceEndpointCheckController
-  errors:
-  - message: 'getting authentications.config.openshift.io/cluster: authentication.config.openshift.io
-      "cluster" not found'
-  status: Failed
+  status: Succeeded
 - controllerName: TODO-authenticatorCertRequester
   status: Succeeded
 - controllerName: TODO-configObserver
@@ -45,28 +36,19 @@ controllerResults:
   status: Failed
 - controllerName: TODO-deploymentController
   errors:
-  - message: 'checking if authentication mode is OIDC: getting authentications.config.openshift.io/cluster:
-      authentication.config.openshift.io "cluster" not found'
+  - message: 'waiting for the oauth-openshift route to appear: route.route.openshift.io
+      "oauth-openshift" not found'
   status: Failed
 - controllerName: TODO-ingressStateController
-  errors:
-  - message: 'getting authentications.config.openshift.io/cluster: authentication.config.openshift.io
-      "cluster" not found'
-  status: Failed
+  status: Succeeded
 - controllerName: TODO-logLevelController
   status: Succeeded
 - controllerName: TODO-managementStateController
   status: Succeeded
 - controllerName: TODO-metadataController
-  errors:
-  - message: 'getting authentications.config.openshift.io/cluster: authentication.config.openshift.io
-      "cluster" not found'
-  status: Failed
+  status: Succeeded
 - controllerName: TODO-oauthClientsSwitchedController
-  errors:
-  - message: 'could not determine switch condition: getting authentications.config.openshift.io/cluster:
-      authentication.config.openshift.io "cluster" not found'
-  status: Failed
+  status: Succeeded
 - controllerName: TODO-other-configObserver
   errors:
   - message: |-
@@ -75,57 +57,38 @@ controllerResults:
       oauth.config.openshift.io "cluster" not found
   status: Failed
 - controllerName: TODO-other-externalOIDCController
-  errors:
-  - message: 'could not get authentication/cluster: authentication.config.openshift.io
-      "cluster" not found'
-  status: Failed
+  status: Succeeded
 - controllerName: TODO-payloadConfigController
-  errors:
-  - message: 'getting authentications.config.openshift.io/cluster: authentication.config.openshift.io
-      "cluster" not found'
-  status: Failed
+  status: Succeeded
 - controllerName: TODO-proxyConfigController
-  errors:
-  - message: 'getting authentications.config.openshift.io/cluster: authentication.config.openshift.io
-      "cluster" not found'
-  status: Failed
+  status: Succeeded
 - controllerName: TODO-resourceSyncer
   status: Succeeded
 - controllerName: TODO-routerCertsController
-  errors:
-  - message: 'getting authentications.config.openshift.io/cluster: authentication.config.openshift.io
-      "cluster" not found'
-  status: Failed
+  status: Succeeded
 - controllerName: TODO-serviceCAController
-  errors:
-  - message: 'getting authentications.config.openshift.io/cluster: authentication.config.openshift.io
-      "cluster" not found'
-  status: Failed
+  status: Succeeded
 - controllerName: TODO-staleConditions
   status: Succeeded
 - controllerName: TODO-staticResourceController
   status: Succeeded
 - controllerName: TODO-trustDistributionController
   errors:
-  - message: 'getting authentications.config.openshift.io/cluster: authentication.config.openshift.io
-      "cluster" not found'
+  - message: ingress.config.openshift.io "cluster" not found
   status: Failed
 - controllerName: TODO-webhookAuthController
   errors:
-  - message: 'getting authentications.config.openshift.io/cluster: authentication.config.openshift.io
-      "cluster" not found'
+  - message: 'failed to retrieve service openshift-oauth-apiserver/api: service "api"
+      not found'
   status: Failed
 - controllerName: TODO-webhookCertsApprover
   status: Succeeded
 - controllerName: TODO-wellKnownReadyController
   errors:
-  - message: authentication.config.openshift.io "cluster" not found
+  - message: route.route.openshift.io "oauth-openshift" not found
   status: Failed
 - controllerName: TODO-workersAvailableController
-  errors:
-  - message: 'getting authentications.config.openshift.io/cluster: authentication.config.openshift.io
-      "cluster" not found'
-  status: Failed
+  status: Succeeded
 - controllerName: auditPolicyController
   errors:
   - message: apiserver.config.openshift.io "cluster" not found
@@ -134,8 +97,7 @@ controllerResults:
   status: Succeeded
 - controllerName: openshift-apiserver-APIService
   errors:
-  - message: 'checking legacy OAuth API removal preconditions: getting authentications.config.openshift.io/cluster:
-      authentication.config.openshift.io "cluster" not found'
+  - message: endpoints "api" not found
   status: Failed
 - controllerName: openshift-oauth-apiserver-EncryptionCondition
   status: Succeeded

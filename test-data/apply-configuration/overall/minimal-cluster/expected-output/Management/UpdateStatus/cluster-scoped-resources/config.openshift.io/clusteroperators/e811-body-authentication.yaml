@@ -27,6 +27,14 @@ status:
     type: EvaluationConditionsDetected
   extension: null
   relatedObjects:
+  - group: route.openshift.io
+    name: oauth-openshift
+    namespace: openshift-authentication
+    resource: routes
+  - group: ""
+    name: oauth-openshift
+    namespace: openshift-authentication
+    resource: services
   - group: operator.openshift.io
     name: cluster
     resource: authentications
