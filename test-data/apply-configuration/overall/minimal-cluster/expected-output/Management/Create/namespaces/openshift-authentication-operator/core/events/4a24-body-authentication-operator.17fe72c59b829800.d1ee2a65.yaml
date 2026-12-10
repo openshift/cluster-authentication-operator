@@ -8,9 +8,9 @@ involvedObject:
   namespace: openshift-authentication-operator
 kind: Event
 lastTimestamp: "2024-10-14T22:38:20Z"
-message: 'Updated apiServerArguments.feature-gates to '
+message: Updated apiServerArguments.feature-gates to CBORServingAndStorage=false,ClientsAllowCBOR=false,ClientsPreferCBOR=false
 metadata:
-  name: authentication-operator.17fe72c59b829800.7cfd43de
+  name: authentication-operator.17fe72c59b829800.d1ee2a65
   namespace: openshift-authentication-operator
 reason: ObserveFeatureFlagsUpdated
 reportingComponent: ""

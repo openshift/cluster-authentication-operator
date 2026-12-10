@@ -1,7 +1,7 @@
 action: Create
 controllerInstanceName: ""
 generateName: ""
-name: authentication-operator.17fe72c59b829800.05fbd8b8
+name: authentication-operator.17fe72c59b829800.4cbff7eb
 namespace: openshift-authentication-operator
 resourceType:
   Group: ""

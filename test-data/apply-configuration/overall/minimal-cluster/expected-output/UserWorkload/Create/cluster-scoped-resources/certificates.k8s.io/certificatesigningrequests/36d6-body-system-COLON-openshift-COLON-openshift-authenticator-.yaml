@@ -1,0 +1,14 @@
+apiVersion: certificates.k8s.io/v1
+kind: CertificateSigningRequest
+metadata:
+  generateName: system:openshift:openshift-authenticator-
+  labels:
+    authentication.openshift.io/csr: openshift-authenticator
+spec:
+  request: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURSBSRVFVRVNULS0tLS0KTUlJQkRUQ0J0QUlCQURCU01WQXdUZ1lEVlFRREUwZHplWE4wWlcwNmMyVnlkbWxqWldGalkyOTFiblE2YjNCbApibk5vYVdaMExXOWhkWFJvTFdGd2FYTmxjblpsY2pwdmNHVnVjMmhwWm5RdFlYVjBhR1Z1ZEdsallYUnZjakJaCk1CTUdCeXFHU000OUFnRUdDQ3FHU000OUF3RUhBMElBQkhwZFVObkpYMjJZVlNzM2hQamdsakwrWlNiRVZqOWgKK0Rocm1RRW8zT1VRRGtaZnZ4UVFia0syZWtWcURVVGtiYTdHZWpjOHRQRW11NEdlaGxkSnYwaWdBREFLQmdncQpoa2pPUFFRREFnTklBREJGQWlFQS9BQ1o3LzBKNlZqSkwxeVZzd2VFdnJuWGJraUxSSGxTZE04dllWRTRLbkVDCklIVi9kZ2p5UG9uY1czcHNZVkxvNUMzRHRLVllxbVJYMnl4YnF5eElmS1YwCi0tLS0tRU5EIENFUlRJRklDQVRFIFJFUVVFU1QtLS0tLQo=
+  signerName: kubernetes.io/kube-apiserver-client
+  usages:
+  - digital signature
+  - key encipherment
+  - client auth
+status: {}

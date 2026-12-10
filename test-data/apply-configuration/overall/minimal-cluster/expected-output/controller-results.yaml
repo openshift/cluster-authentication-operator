@@ -85,10 +85,7 @@ controllerResults:
       "cluster" not found'
   status: Failed
 - controllerName: TODO-proxyConfigController
-  errors:
-  - message: 'getting authentications.config.openshift.io/cluster: authentication.config.openshift.io
-      "cluster" not found'
-  status: Failed
+  status: Succeeded
 - controllerName: TODO-resourceSyncer
   status: Succeeded
 - controllerName: TODO-routerCertsController
