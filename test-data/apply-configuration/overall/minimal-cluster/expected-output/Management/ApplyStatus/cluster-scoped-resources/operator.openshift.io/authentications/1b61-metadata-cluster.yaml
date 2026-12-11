@@ -1,0 +1,9 @@
+action: ApplyStatus
+controllerInstanceName: openshift-apiserver-APIService
+fieldManager: openshift-apiserver-APIService
+generateName: ""
+name: cluster
+resourceType:
+  Group: operator.openshift.io
+  Resource: authentications
+  Version: v1

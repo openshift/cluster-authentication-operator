@@ -177,13 +177,12 @@ func prepareOauthOperator(
 				"oauth-openshift/trust_distribution_rolebinding.yaml",
 			},
 			// shouldCreateFnArg
-			func() bool {
-				return !oidcAvailable(authConfigChecker)
+			func() (bool, error) {
+				oidcAvailable, err := authConfigChecker.OIDCAvailable()
+				return !oidcAvailable, err
 			},
-			// shouldDeleteFnArg
-			func() bool {
-				return oidcAvailable(authConfigChecker)
-			},
+			// shouldDeleteFnArg: a nil delete callback uses the inverse of the successful create decision.
+			nil,
 		)
 
 	for _, inf := range common.AuthConfigCheckerInformers[cache.SharedIndexInformer](&authConfigChecker) {
@@ -653,33 +652,31 @@ func prepareOauthAPIServerOperator(
 				Files: []string{
 					"oauth-apiserver/oauth-apiserver-pdb.yaml",
 				},
-				ShouldCreateFn: func() bool {
+				ShouldCreateFn: func() (bool, error) {
 					isSNO, precheckSucceeded, err := staticpodcommon.NewIsSingleNodePlatformFn(
 						informerFactories.operatorConfigInformer.Config().V1().Infrastructures(),
 					)()
 					if err != nil {
-						klog.Errorf("NewIsSingleNodePlatformFn failed: %v", err)
-						return false
+						return false, fmt.Errorf("NewIsSingleNodePlatformFn failed: %v", err)
 					}
 					if !precheckSucceeded {
 						klog.V(4).Infof("NewIsSingleNodePlatformFn precheck did not succeed, skipping")
-						return false
+						return false, nil
 					}
-					return !isSNO
+					return !isSNO, nil
 				},
-				ShouldDeleteFn: func() bool {
+				ShouldDeleteFn: func() (bool, error) {
 					isSNO, precheckSucceeded, err := staticpodcommon.NewIsSingleNodePlatformFn(
 						informerFactories.operatorConfigInformer.Config().V1().Infrastructures(),
 					)()
 					if err != nil {
-						klog.Errorf("NewIsSingleNodePlatformFn failed: %v", err)
-						return false
+						return false, fmt.Errorf("NewIsSingleNodePlatformFn failed: %v", err)
 					}
 					if !precheckSucceeded {
 						klog.V(4).Infof("NewIsSingleNodePlatformFn precheck did not succeed, skipping")
-						return false
+						return false, nil
 					}
-					return isSNO
+					return isSNO, nil
 				},
 			},
 			{
@@ -689,22 +686,15 @@ func prepareOauthAPIServerOperator(
 					"oauth-apiserver/RBAC/useroauthaccesstokens_clusterrole.yaml",
 					"oauth-apiserver/svc.yaml",
 				},
-				ShouldCreateFn: func() bool {
+				ShouldCreateFn: func() (bool, error) {
 					shouldRemove, err := legacyOAuthAPIs.shouldRemove()
 					if err != nil {
-						klog.Errorf("checking legacy OAuth API resource creation preconditions failed: %v", err)
-						return false
+						return false, fmt.Errorf("checking legacy OAuth API resource creation preconditions failed: %v", err)
 					}
-					return !shouldRemove
+					return !shouldRemove, nil
 				},
-				ShouldDeleteFn: func() bool {
-					shouldRemove, err := legacyOAuthAPIs.shouldRemove()
-					if err != nil {
-						klog.Errorf("checking legacy OAuth API resource deletion preconditions failed: %v", err)
-						return false
-					}
-					return shouldRemove
-				},
+				// A nil delete callback uses the inverse of the successful create decision.
+				ShouldDeleteFn: nil,
 			},
 			{
 				// The oauth-apiserver identity remains required by external-oidc mode.
@@ -712,24 +702,21 @@ func prepareOauthAPIServerOperator(
 					"oauth-apiserver/sa.yaml",
 					"oauth-apiserver/apiserver-clusterrolebinding.yaml",
 				},
-				ShouldCreateFn: func() bool {
+				ShouldCreateFn: func() (bool, error) {
 					// If this call errors out, fallback to the existing approach
 					gates, err := featureGateAccessor.CurrentFeatureGates()
 					if err == nil && common.ExternalOIDCWebhookArchitectureRequired(gates) {
-						return true
+						return true, nil
 					}
 
-					return !oidcAvailable(authConfigChecker)
-				},
-				ShouldDeleteFn: func() bool {
-					// If this call errors out, fallback to the existing approach
-					gates, err := featureGateAccessor.CurrentFeatureGates()
-					if err == nil && common.ExternalOIDCWebhookArchitectureRequired(gates) {
-						return false
+					oidcAvailable, err := authConfigChecker.OIDCAvailable()
+					if err != nil {
+						return false, fmt.Errorf("checking OIDC availability precondition failed: %v", err)
 					}
-
-					return oidcAvailable(authConfigChecker)
+					return !oidcAvailable, nil
 				},
+				// A nil delete callback uses the inverse of the successful create decision.
+				ShouldDeleteFn: nil,
 			},
 			{
 				// The dedicated TokenReview Service is present in both authentication modes when
@@ -737,23 +724,21 @@ func prepareOauthAPIServerOperator(
 				Files: []string{
 					"oauth-apiserver/token-review-svc.yaml",
 				},
-				ShouldCreateFn: func() bool {
+				ShouldCreateFn: func() (bool, error) {
 					required, err := externalOIDCWebhookArchitectureRequired(featureGateAccessor)
 					if err != nil {
-						klog.Errorf("checking token-review Service creation preconditions failed: %v", err)
-						return false
+						return false, fmt.Errorf("checking token-review Service creation preconditions failed: %v", err)
 					}
-					return required
+					return required, nil
 				},
-				ShouldDeleteFn: func() bool {
+				ShouldDeleteFn: func() (bool, error) {
 					required, err := externalOIDCWebhookArchitectureRequired(featureGateAccessor)
 					if err != nil {
-						klog.Errorf("checking token-review Service deletion preconditions failed: %v", err)
-						return false
+						return false, fmt.Errorf("checking token-review Service deletion preconditions failed: %v", err)
 					}
 
 					if required {
-						return false
+						return false, nil
 					}
 
 					serviceLister := oauthAPIServerInformers.Core().V1().Services().Lister()
@@ -761,15 +746,14 @@ func prepareOauthAPIServerOperator(
 					tokenReviewServiceName := "token-review"
 					_, err = serviceLister.Services(tokenReviewServiceNamespace).Get(tokenReviewServiceName)
 					if errors.IsNotFound(err) {
-						return false
+						return false, nil
 					}
 
 					if err != nil {
-						klog.Errorf("getting Service %s/%s: %v", tokenReviewServiceNamespace, tokenReviewServiceName, err)
-						return false
+						return false, fmt.Errorf("getting Service %s/%s: %v", tokenReviewServiceNamespace, tokenReviewServiceName, err)
 					}
 
-					return true
+					return true, nil
 				},
 			},
 		},
@@ -1062,14 +1046,6 @@ func loadSystemCACertBundle() ([]byte, error) {
 	// we can't return the *x509.CertPool object since the controllers are likely
 	// to be appending certs to it, but that object offers no way to be deep-copied
 	return systemCABundle, nil
-}
-
-func oidcAvailable(authConfigChecker common.AuthConfigChecker) bool {
-	oidcAvailable, err := authConfigChecker.OIDCAvailable()
-	if err != nil {
-		klog.Errorf("error while checking auth config: %v", err)
-	}
-	return oidcAvailable
 }
 
 func externalOIDCWebhookArchitectureRequired(featureGateAccessor featuregates.FeatureGateAccess) (bool, error) {

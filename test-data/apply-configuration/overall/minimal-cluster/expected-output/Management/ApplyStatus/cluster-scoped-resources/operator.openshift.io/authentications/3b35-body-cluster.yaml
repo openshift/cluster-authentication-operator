@@ -1,0 +1,14 @@
+apiVersion: operator.openshift.io/v1
+kind: Authentication
+metadata:
+  name: cluster
+status:
+  conditions:
+  - lastTransitionTime: "2024-10-14T22:38:20Z"
+    message: route.route.openshift.io "oauth-openshift" not found
+    reason: PrereqsNotReady
+    status: "False"
+    type: WellKnownAvailable
+  - lastTransitionTime: "2024-10-14T22:38:20Z"
+    status: "True"
+    type: WellKnownReadyControllerDegradationObserved

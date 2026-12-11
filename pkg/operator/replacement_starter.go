@@ -156,6 +156,9 @@ func CreateOperatorInputFromMOM(ctx context.Context, momInput libraryapplyconfig
 				features.FeatureGateExternalOIDCAsWebhook,
 				features.FeatureGateAuthenticationComponentProxyExternalOIDC,
 				features.FeatureGateTLSGroupPreferences,
+				features.FeatureCBORServingAndStorage,
+				features.FeatureCBORClientsAllowCBOR,
+				features.FeatureClientsPreferCBOR,
 			},
 		),
 		informerFactories: []libraryapplyconfiguration.SimplifiedInformerFactory{
