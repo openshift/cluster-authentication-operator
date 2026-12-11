@@ -14,11 +14,10 @@ This operator manages the authentication infrastructure for OpenShift clusters:
 
 The operator runs in `openshift-authentication-operator` namespace and orchestrates both OAuth components.
 
-**External OIDC Mode:** Recent development focuses on external OIDC support. When external OIDC is enabled (via `Authentication.config.openshift.io/cluster` spec), the operator disables the default OAuth stack and configures the cluster to use an external OIDC provider instead. See `pkg/controllers/externaloidc/` for implementation. Future feature development should be focused on external OIDC support, and the existing OAuth stack is considered feature complete.
+**External OIDC Mode:** Recent development focuses on external OIDC support. Setting `spec.type` to `OIDC` on `Authentication.config.openshift.io/cluster` selects External OIDC mode. The operator configures the cluster to use an external OIDC provider, then disables the default OAuth stack once OIDC is available. See `pkg/controllers/externaloidc/` for implementation. Future feature development should be focused on external OIDC support, and the existing OAuth stack is considered feature complete.
 
 The following feature gates control External OIDC behavior and conditionally enable controllers/resources:
 
-- `ExternalOIDC` — enables External OIDC mode itself
 - `ExternalOIDCWithUIDAndExtraClaimMappings` — enables additional claim mappings (UID, extra claims) for OIDC providers
 - `ExternalOIDCWithUpstreamParity` — enables upstream-parity features for OIDC authentication
 - `ExternalOIDCExternalClaimsSourcing` — when enabled, preserves the oauth-apiserver under OIDC (instead of deleting it) and enables external claims sourcing
