@@ -156,6 +156,10 @@ func CreateOperatorInputFromMOM(ctx context.Context, momInput libraryapplyconfig
 				features.FeatureGateExternalOIDCAsWebhook,
 				features.FeatureGateAuthenticationComponentProxyExternalOIDC,
 				features.FeatureGateTLSGroupPreferences,
+				// whitelisted by the oauth-apiserver feature flags observer, which requires them to be registered
+				ocpconfigv1.FeatureGateName("CBORServingAndStorage"),
+				ocpconfigv1.FeatureGateName("ClientsAllowCBOR"),
+				ocpconfigv1.FeatureGateName("ClientsPreferCBOR"),
 			},
 		),
 		informerFactories: []libraryapplyconfiguration.SimplifiedInformerFactory{
