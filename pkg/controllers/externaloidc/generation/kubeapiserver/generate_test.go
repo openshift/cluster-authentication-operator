@@ -134,7 +134,7 @@ var (
 	baseCABundleConfigMap = corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "oidc-ca-bundle",
-			Namespace: configNamespace,
+			Namespace: "openshift-config",
 		},
 		Data: map[string]string{
 			"ca-bundle.crt": testCertData,
@@ -144,7 +144,7 @@ var (
 	caBundleConfigMapInvalidKey = corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "oidc-ca-bundle",
-			Namespace: configNamespace,
+			Namespace: "openshift-config",
 		},
 		Data: map[string]string{
 			"invalid": testCertData,
@@ -154,7 +154,7 @@ var (
 	caBundleConfigMapNoData = corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "oidc-ca-bundle",
-			Namespace: configNamespace,
+			Namespace: "openshift-config",
 		},
 		Data: map[string]string{
 			"ca-bundle.crt": "",

@@ -1,149 +1,71 @@
 package operator
 
 import (
+	"errors"
+	"net/url"
 	"testing"
 
-	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	configv1 "github.com/openshift/api/config/v1"
 )
 
-func Test_extractIdPURLs(t *testing.T) {
-	tests := []struct {
-		name string
-		idps []configv1.IdentityProvider
-		want []string
-	}{
-		{
-			name: "no providers",
-		},
-		{
-			name: "OpenID appends well-known path",
-			idps: []configv1.IdentityProvider{{
-				IdentityProviderConfig: configv1.IdentityProviderConfig{
-					Type:   configv1.IdentityProviderTypeOpenID,
-					OpenID: &configv1.OpenIDIdentityProvider{Issuer: "https://sso.example.com/"},
-				},
-			}},
-			want: []string{"https://sso.example.com/.well-known/openid-configuration"},
-		},
-		{
-			name: "GitHub with custom hostname",
-			idps: []configv1.IdentityProvider{{
-				IdentityProviderConfig: configv1.IdentityProviderConfig{
-					Type:   configv1.IdentityProviderTypeGitHub,
-					GitHub: &configv1.GitHubIdentityProvider{Hostname: "github.corp.example.com"},
-				},
-			}},
-			want: []string{"https://github.corp.example.com"},
-		},
-		{
-			name: "GitHub without hostname defaults to github.com",
-			idps: []configv1.IdentityProvider{{
-				IdentityProviderConfig: configv1.IdentityProviderConfig{
-					Type:   configv1.IdentityProviderTypeGitHub,
-					GitHub: &configv1.GitHubIdentityProvider{},
-				},
-			}},
-			want: []string{"https://github.com"},
-		},
-		{
-			name: "GitLab",
-			idps: []configv1.IdentityProvider{{
-				IdentityProviderConfig: configv1.IdentityProviderConfig{
-					Type:   configv1.IdentityProviderTypeGitLab,
-					GitLab: &configv1.GitLabIdentityProvider{URL: "https://gitlab.example.com"},
-				},
-			}},
-			want: []string{"https://gitlab.example.com"},
-		},
-		{
-			name: "Keystone",
-			idps: []configv1.IdentityProvider{{
-				IdentityProviderConfig: configv1.IdentityProviderConfig{
-					Type:     configv1.IdentityProviderTypeKeystone,
-					Keystone: &configv1.KeystoneIdentityProvider{OAuthRemoteConnectionInfo: configv1.OAuthRemoteConnectionInfo{URL: "https://keystone.example.com"}},
-				},
-			}},
-			want: []string{"https://keystone.example.com"},
-		},
-		{
-			name: "BasicAuth",
-			idps: []configv1.IdentityProvider{{
-				IdentityProviderConfig: configv1.IdentityProviderConfig{
-					Type:      configv1.IdentityProviderTypeBasicAuth,
-					BasicAuth: &configv1.BasicAuthIdentityProvider{OAuthRemoteConnectionInfo: configv1.OAuthRemoteConnectionInfo{URL: "https://auth.example.com"}},
-				},
-			}},
-			want: []string{"https://auth.example.com"},
-		},
-		{
-			name: "Google uses fixed endpoint",
-			idps: []configv1.IdentityProvider{{
-				IdentityProviderConfig: configv1.IdentityProviderConfig{
-					Type:   configv1.IdentityProviderTypeGoogle,
-					Google: &configv1.GoogleIdentityProvider{ClientID: "id"},
-				},
-			}},
-			want: []string{"https://accounts.google.com"},
-		},
-		{
-			name: "LDAP is skipped",
-			idps: []configv1.IdentityProvider{{
-				IdentityProviderConfig: configv1.IdentityProviderConfig{
-					Type: configv1.IdentityProviderTypeLDAP,
-					LDAP: &configv1.LDAPIdentityProvider{URL: "ldap://ldap.example.com"},
-				},
-			}},
-		},
-		{
-			name: "HTPasswd is skipped",
-			idps: []configv1.IdentityProvider{{
-				IdentityProviderConfig: configv1.IdentityProviderConfig{
-					Type:     configv1.IdentityProviderTypeHTPasswd,
-					HTPasswd: &configv1.HTPasswdIdentityProvider{},
-				},
-			}},
-		},
-		{
-			name: "RequestHeader is skipped",
-			idps: []configv1.IdentityProvider{{
-				IdentityProviderConfig: configv1.IdentityProviderConfig{
-					Type:          configv1.IdentityProviderTypeRequestHeader,
-					RequestHeader: &configv1.RequestHeaderIdentityProvider{},
-				},
-			}},
-		},
-		{
-			name: "multiple providers",
-			idps: []configv1.IdentityProvider{
-				{IdentityProviderConfig: configv1.IdentityProviderConfig{
-					Type:   configv1.IdentityProviderTypeOpenID,
-					OpenID: &configv1.OpenIDIdentityProvider{Issuer: "https://sso.example.com"},
-				}},
-				{IdentityProviderConfig: configv1.IdentityProviderConfig{
-					Type:   configv1.IdentityProviderTypeGitLab,
-					GitLab: &configv1.GitLabIdentityProvider{URL: "https://gitlab.example.com"},
-				}},
-				{IdentityProviderConfig: configv1.IdentityProviderConfig{
-					Type:     configv1.IdentityProviderTypeHTPasswd,
-					HTPasswd: &configv1.HTPasswdIdentityProvider{},
-				}},
-			},
-			want: []string{
-				"https://sso.example.com/.well-known/openid-configuration",
-				"https://gitlab.example.com",
-			},
-		},
+func TestOAuthIDPEndpoints(t *testing.T) {
+	oauth := &configv1.OAuth{}
+	for _, config := range []configv1.IdentityProviderConfig{
+		{Type: configv1.IdentityProviderTypeOpenID, OpenID: &configv1.OpenIDIdentityProvider{Issuer: "https://sso.example.com/"}},
+		{Type: configv1.IdentityProviderTypeLDAP, LDAP: &configv1.LDAPIdentityProvider{URL: "ldap://ldap.example.com"}},
+		{Type: configv1.IdentityProviderTypeGitHub, GitHub: &configv1.GitHubIdentityProvider{Hostname: "github.example.com"}},
+		{Type: configv1.IdentityProviderTypeGitHub, GitHub: &configv1.GitHubIdentityProvider{}},
+		{Type: configv1.IdentityProviderTypeGitLab, GitLab: &configv1.GitLabIdentityProvider{URL: "https://gitlab.example.com"}},
+		{Type: configv1.IdentityProviderTypeHTPasswd, HTPasswd: &configv1.HTPasswdIdentityProvider{}},
+		{Type: configv1.IdentityProviderTypeKeystone, Keystone: &configv1.KeystoneIdentityProvider{OAuthRemoteConnectionInfo: configv1.OAuthRemoteConnectionInfo{URL: "https://keystone.example.com"}}},
+		{Type: configv1.IdentityProviderTypeBasicAuth, BasicAuth: &configv1.BasicAuthIdentityProvider{OAuthRemoteConnectionInfo: configv1.OAuthRemoteConnectionInfo{URL: "https://auth.example.com"}}},
+		{Type: configv1.IdentityProviderTypeBasicAuth, BasicAuth: &configv1.BasicAuthIdentityProvider{OAuthRemoteConnectionInfo: configv1.OAuthRemoteConnectionInfo{URL: "https://%zz"}}},
+		{Type: configv1.IdentityProviderTypeGoogle, Google: &configv1.GoogleIdentityProvider{}},
+		{Type: configv1.IdentityProviderTypeRequestHeader, RequestHeader: &configv1.RequestHeaderIdentityProvider{}},
+	} {
+		oauth.Spec.IdentityProviders = append(oauth.Spec.IdentityProviders, configv1.IdentityProvider{IdentityProviderConfig: config})
 	}
-	for _, tt := range tests {
+	lookupFailure := errors.New("OAuth lookup failed")
+	for _, tt := range []struct {
+		name                        string
+		config                      *configv1.OAuth
+		available                   bool
+		modeErr, lookupErr, wantErr error
+		want                        []string
+	}{
+		{name: "integrated OAuth", config: oauth, want: []string{
+			"https://sso.example.com/.well-known/openid-configuration", "https://github.example.com", "https://github.com",
+			"https://gitlab.example.com", "https://keystone.example.com", "https://auth.example.com", "https://accounts.google.com",
+		}},
+		{name: "OAuth deleted", lookupErr: apierrors.NewNotFound(configv1.Resource("oauths"), "cluster")},
+		{name: "OAuth lookup error", lookupErr: lookupFailure, wantErr: lookupFailure},
+		{name: "no providers", config: &configv1.OAuth{}},
+		{name: "OIDC serving", config: oauth, available: true},
+		{name: "availability error", modeErr: lookupFailure, wantErr: lookupFailure},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got := extractIdPURLs(&configv1.OAuth{
-				Spec: configv1.OAuthSpec{IdentityProviders: tt.idps},
-			})
-			if diff := cmp.Diff(tt.want, got); diff != "" {
-				t.Errorf("unexpected extractIdPURLs() result (-want +got):\n%s", diff)
+			probes := proxyConfigProbes{
+				oidcAvailable: func() (bool, error) { return tt.available, tt.modeErr },
+				getOAuth: func(name string) (*configv1.OAuth, error) {
+					require.Equal(t, "cluster", name)
+					require.False(t, tt.available)
+					return tt.config, tt.lookupErr
+				},
 			}
+			got, err := probes.oauthIDPEndpoints()
+			require.ErrorIs(t, err, tt.wantErr)
+			require.Equal(t, tt.want, endpointStrings(got))
 		})
 	}
+}
+
+func endpointStrings(endpoints []*url.URL) []string {
+	var result []string
+	for _, endpoint := range endpoints {
+		result = append(result, endpoint.String())
+	}
+	return result
 }

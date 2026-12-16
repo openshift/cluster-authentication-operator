@@ -1,10 +1,6 @@
 package operator
 
-import (
-	"strings"
-
-	configv1 "github.com/openshift/api/config/v1"
-)
+import configv1 "github.com/openshift/api/config/v1"
 
 // extractIdPURLs returns external URLs from configured identity providers.
 func extractIdPURLs(oauthConfig *configv1.OAuth) []string {
@@ -12,8 +8,7 @@ func extractIdPURLs(oauthConfig *configv1.OAuth) []string {
 	for _, idp := range oauthConfig.Spec.IdentityProviders {
 		switch {
 		case idp.OpenID != nil && len(idp.OpenID.Issuer) > 0:
-			issuer := strings.TrimSuffix(idp.OpenID.Issuer, "/")
-			urls = append(urls, issuer+"/.well-known/openid-configuration")
+			urls = append(urls, oidcDiscoveryURL(idp.OpenID.Issuer))
 		case idp.GitHub != nil:
 			host := idp.GitHub.Hostname
 			if len(host) == 0 {

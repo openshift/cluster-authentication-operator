@@ -30,10 +30,10 @@ import (
 	"github.com/openshift/api/features"
 	configv1listers "github.com/openshift/client-go/config/listers/config/v1"
 	"github.com/openshift/cluster-authentication-operator/pkg/controllers/common"
-	fakecommon "github.com/openshift/cluster-authentication-operator/pkg/controllers/common/fakeproxy"
 	"github.com/openshift/library-go/pkg/controller/factory"
 	"github.com/openshift/library-go/pkg/operator/configobserver/featuregates"
 	"github.com/openshift/library-go/pkg/operator/events"
+	proxyfake "github.com/openshift/library-go/pkg/operator/proxyconfig/fake"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -820,7 +820,7 @@ func TestNewAuthConfigGenerator_proxy(t *testing.T) {
 					t.Fatalf("failed to seed deployment: %v", err)
 				}
 			}
-			fakeProxy := &fakecommon.ProxyResolver{Proxy: tt.proxy, Err: tt.proxyErr}
+			fakeProxy := &proxyfake.ProxyResolver{Proxy: tt.proxy, Err: tt.proxyErr}
 
 			gen := newAuthConfigGenerator(
 				corev1listers.NewConfigMapLister(configMapIndexer),

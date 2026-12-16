@@ -30,6 +30,7 @@ import (
 	"github.com/openshift/library-go/pkg/controller/factory"
 	"github.com/openshift/library-go/pkg/operator/apiserver/controller/workload"
 	"github.com/openshift/library-go/pkg/operator/events"
+	"github.com/openshift/library-go/pkg/operator/proxyconfig"
 	"github.com/openshift/library-go/pkg/operator/resource/resourceapply"
 	"github.com/openshift/library-go/pkg/operator/resource/resourcemerge"
 	"github.com/openshift/library-go/pkg/operator/resource/resourceread"
@@ -71,7 +72,7 @@ type oauthServerDeploymentSyncer struct {
 	sourceConfigMapLister corev1listers.ConfigMapLister
 
 	resourceSyncer resourcesynccontroller.ResourceSyncer
-	proxyResolver  common.ProxyResolver
+	proxyResolver  proxyconfig.ProxyResolver
 
 	authConfigChecker          common.AuthConfigChecker
 	bootstrapUserDataGetter    bootstrap.BootstrapUserDataGetter

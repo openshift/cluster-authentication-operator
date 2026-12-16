@@ -12,6 +12,7 @@ import (
 	operatorv1listers "github.com/openshift/client-go/operator/listers/operator/v1"
 	"github.com/openshift/library-go/pkg/controller/factory"
 	"github.com/openshift/library-go/pkg/operator/configobserver/featuregates"
+	"github.com/openshift/library-go/pkg/operator/externaloidc"
 	corev1informers "k8s.io/client-go/informers/core/v1"
 	"k8s.io/client-go/tools/cache"
 
@@ -19,6 +20,22 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 	corelistersv1 "k8s.io/client-go/listers/core/v1"
 )
+
+// NewOIDCIssuerCAResolver reads the issuer CA used by both the OIDC authenticator and its proxy probes.
+func NewOIDCIssuerCAResolver(configMapLister corelistersv1.ConfigMapLister) externaloidc.CertificateAuthorityResolver {
+	return func(name string) (string, error) {
+		const namespace = "openshift-config"
+		cm, err := configMapLister.ConfigMaps(namespace).Get(name)
+		if err != nil {
+			return "", fmt.Errorf("could not retrieve auth configmap %s/%s to check CA bundle: %w", namespace, name, err)
+		}
+		ca := cm.Data["ca-bundle.crt"]
+		if len(ca) == 0 {
+			return "", fmt.Errorf("configmap %s/%s key %q missing or empty", namespace, name, "ca-bundle.crt")
+		}
+		return ca, nil
+	}
+}
 
 type AuthConfigChecker struct {
 	authenticationsInformer         cache.SharedIndexInformer

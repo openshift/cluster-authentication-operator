@@ -1,0 +1,10 @@
+apiVersion: operator.openshift.io/v1
+kind: Authentication
+metadata:
+  name: cluster
+spec:
+  managementState: Managed
+  proxy:
+    httpsProxy: http://proxy.example.org:3128
+    trustedCA:
+      name: unused-proxy-ca

@@ -3,7 +3,6 @@ package transport
 import (
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"net/http"
@@ -15,34 +14,6 @@ import (
 )
 
 // TODO move all this to library-go
-
-// AppendPEMCerts decodes each PEM CERTIFICATE block in data and appends it to
-// pool. Unlike CertPool.AppendCertsFromPEM, it returns an error if any
-// CERTIFICATE block fails to parse rather than silently skipping it. The bool
-// return mirrors CertPool.AppendCertsFromPEM: true if at least one certificate
-// was appended.
-func AppendPEMCerts(pool *x509.CertPool, data []byte) (bool, error) {
-	added := false
-	index := 0
-	for len(data) > 0 {
-		var block *pem.Block
-		block, data = pem.Decode(data)
-		if block == nil {
-			break
-		}
-		if block.Type != "CERTIFICATE" {
-			continue
-		}
-		cert, err := x509.ParseCertificate(block.Bytes)
-		if err != nil {
-			return added, fmt.Errorf("failed to parse certificate at index %d: %w", index, err)
-		}
-		pool.AddCert(cert)
-		added = true
-		index++
-	}
-	return added, nil
-}
 
 // ProxyFunc returns the proxy URL for a given request URL.
 type ProxyFunc func(reqURL *url.URL) (*url.URL, error)

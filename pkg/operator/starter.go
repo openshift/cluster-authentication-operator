@@ -5,14 +5,12 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"fmt"
-	"net/url"
 	"os"
 	"time"
 
 	"github.com/openshift/multi-operator-manager/pkg/library/libraryapplyconfiguration"
 
 	configv1 "github.com/openshift/api/config/v1"
-	"github.com/openshift/api/features"
 	operatorv1 "github.com/openshift/api/operator/v1"
 	routev1 "github.com/openshift/api/route/v1"
 	"github.com/openshift/cluster-authentication-operator/bindata"
@@ -63,7 +61,6 @@ import (
 	"github.com/openshift/library-go/pkg/operator/status"
 	"github.com/openshift/library-go/pkg/operator/v1helpers"
 	certapiv1 "k8s.io/api/certificates/v1"
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
@@ -342,18 +339,20 @@ func prepareOauthOperator(
 	)
 
 	oauthRouteInformer := informerFactories.namespacedOpenshiftAuthenticationRoutes.Route().V1().Routes()
-	oauthLister := informerFactories.operatorConfigInformer.Config().V1().OAuths().Lister()
+	oauthInformer := informerFactories.operatorConfigInformer.Config().V1().OAuths()
 	openshiftConfigConfigMaps := informerFactories.kubeInformersForNamespaces.InformersFor("openshift-config").Core().V1().ConfigMaps()
-
-	oidcIssuersProbed := oidcIssuersProber(
-		authConfigChecker.AuthConfig,
-		authProxyEnabledFunc(featureGateAccessor, features.FeatureGateAuthenticationComponentProxyExternalOIDC),
-		func() (bool, error) { return externalOIDCWebhookArchitectureRequired(featureGateAccessor) },
-	)
+	probes := &proxyConfigProbes{
+		proxyResolver:   &proxyResolver,
+		oidcAvailable:   authConfigChecker.OIDCAvailable,
+		oidcProviders:   probedOIDCProviders(authConfigChecker.AuthConfig, featureGateAccessor.CurrentFeatureGates),
+		getRoute:        oauthRouteInformer.Lister().Routes(componentroutesecretsync.OAuthComponentRouteNamespace).Get,
+		getOAuth:        oauthInformer.Lister().Get,
+		resolveIssuerCA: common.NewOIDCIssuerCAResolver(openshiftConfigConfigMaps.Lister()),
+	}
 
 	proxyConfigController := proxyconfig.NewProxyConfigController(
 		"ProxyConfig",
-		&proxyResolver,
+		probes,
 		informerFactories.kubeInformersForNamespaces,
 		map[string][]string{
 			"openshift-authentication-operator": {"trusted-ca-bundle"},
@@ -361,70 +360,19 @@ func prepareOauthOperator(
 		},
 		authOperatorInput.authenticationOperatorClient,
 		authOperatorInput.eventRecorder,
-		// Integrated OAuth only: the oauth route's /healthz must be reachable the way NO_PROXY says
-		// (directly when covered, through the proxy otherwise), so any inconsistency, including the
-		// route being down, Degrades the operator. Skipped once OIDC is serving, as the route is gone.
-		proxyconfig.WithEndpoints(proxyconfig.DegradeOnFailure, oauthRouteHealthzEndpoints(
-			authConfigChecker.OIDCAvailable,
-			func() (*routev1.Route, error) {
-				return oauthRouteInformer.Lister().Routes("openshift-authentication").Get("oauth-openshift")
-			},
-		)),
-
-		// External OIDC only: the issuers' discovery documents are checked against NO_PROXY as well.
-		// An issuer can be down regardless of the proxy, so only a definite mismatch Degrades
-		// (reachable directly but NO_PROXY does not cover it, or covered but only reachable via proxy).
-		proxyconfig.WithEndpoints(proxyconfig.DegradeOnNoProxyMismatch, func() ([]*url.URL, error) {
-			auth, probed, err := oidcIssuersProbed()
-			if err != nil || !probed {
-				return nil, err
-			}
-			return parseEndpointURLs(oidcIssuerDiscoveryURLs(auth)), nil
-		}),
-
-		// Integrated OAuth only: the configured identity providers must be reachable through the proxy.
-		// External IdPs can be down for unrelated reasons, so a failure is only a warning event.
-		proxyconfig.WithEndpointWarnings("IdPEndpointUnreachable", func() ([]*url.URL, error) {
-			if oidcAvailable, err := authConfigChecker.OIDCAvailable(); err != nil || oidcAvailable {
-				return nil, err
-			}
-			oauthConfig, err := oauthLister.Get("cluster")
-			if err != nil {
-				return nil, err
-			}
-			return parseEndpointURLs(extractIdPURLs(oauthConfig)), nil
-		}),
-
-		// External OIDC only: the issuers' discovery documents must be reachable through the proxy,
-		// as that is how the oauth-apiserver fetches them. A failure is only a warning event.
-		proxyconfig.WithEndpointWarnings("OIDCIssuerUnreachable", func() ([]*url.URL, error) {
-			auth, probed, err := oidcIssuersProbed()
-			if err != nil || !probed {
-				return nil, err
-			}
-			return parseEndpointURLs(oidcIssuerDiscoveryURLs(auth)), nil
-		}),
-
-		// External OIDC only: trust the issuers' own CA bundles on top of the base trust, as the
-		// oauth-apiserver does, so issuers with a private CA do not produce false warnings.
-		proxyconfig.WithTrustedCABundles(oidcIssuerCABundles(oidcIssuersProbed, func(name string) (*corev1.ConfigMap, error) {
-			return openshiftConfigConfigMaps.Lister().ConfigMaps("openshift-config").Get(name)
-		})),
-
+		proxyconfig.WithEndpoints(proxyconfig.DegradeOnFailure, probes.oauthRouteHealthzEndpoints),
+		// An external issuer can be down for reasons unrelated to the proxy.
+		proxyconfig.WithEndpoints(proxyconfig.DegradeOnNoProxyMismatch, probes.oidcIssuerEndpoints),
+		proxyconfig.WithEndpointWarnings("OIDCIssuerUnreachable", probes.oidcIssuerEndpoints),
+		proxyconfig.WithEndpointWarnings("IdPEndpointUnreachable", probes.oauthIDPEndpoints),
+		proxyconfig.WithTrustedCABundles(probes.oidcIssuerCABundles),
 		proxyconfig.WithInformers(append(
 			common.AuthConfigCheckerInformers[factory.Informer](&authConfigChecker),
 			oauthRouteInformer.Informer(),
+			oauthInformer.Informer(),
 			proxyResolver.Informer(),
 		)...),
-
-		// Only the ConfigMaps read during the sync trigger it: the proxy trusted CA and the OIDC issuer CAs.
-		proxyconfig.WithFilteredInformers(proxyConfigMapFilter(
-			func() (string, error) {
-				proxy, err := proxyResolver.ResolveProxy()
-				return proxy.TrustedCA.Name, err
-			},
-			oidcIssuersProbed,
-		), openshiftConfigConfigMaps.Informer()),
+		proxyconfig.WithFilteredInformers(probes.configMapFilter, openshiftConfigConfigMaps.Informer()),
 	)
 
 	customRouteController := componentroutesecretsync.NewCustomRouteController(

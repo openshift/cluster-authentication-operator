@@ -18,9 +18,9 @@ import (
 	"github.com/openshift/api/features"
 	operatorv1 "github.com/openshift/api/operator/v1"
 	"github.com/openshift/cluster-authentication-operator/pkg/controllers/common"
-	commonfake "github.com/openshift/cluster-authentication-operator/pkg/controllers/common/fakeproxy"
 	"github.com/openshift/library-go/pkg/operator/configobserver/featuregates"
 	"github.com/openshift/library-go/pkg/operator/events"
+	proxyfake "github.com/openshift/library-go/pkg/operator/proxyconfig/fake"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -752,7 +752,7 @@ func TestSyncOAuthAPIServerDeployment(t *testing.T) {
 				featureGateAccessor:       scenario.featureGates,
 				authConfigChecker:         scenario.authConfigChecker,
 				resourceSyncer:            &recordingResourceSyncer{},
-				proxyResolver:             &commonfake.ProxyResolver{Proxy: common.ResolvedProxy{}},
+				proxyResolver:             &proxyfake.ProxyResolver{},
 				legacyOAuthAPIsRemoved: func() (bool, error) {
 					if !scenario.kasReady {
 						t.Fatal("legacy resource removal checked before KAS was ready")

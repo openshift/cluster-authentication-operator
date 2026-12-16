@@ -2,216 +2,208 @@ package operator
 
 import (
 	"errors"
-	"reflect"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/client-go/tools/cache"
 
 	configv1 "github.com/openshift/api/config/v1"
+	"github.com/openshift/api/features"
 	routev1 "github.com/openshift/api/route/v1"
+	"github.com/openshift/cluster-authentication-operator/pkg/internal/transporttest"
+	"github.com/openshift/library-go/pkg/operator/configobserver/featuregates"
+	"github.com/openshift/library-go/pkg/operator/proxyconfig"
+	proxyfake "github.com/openshift/library-go/pkg/operator/proxyconfig/fake"
 )
 
-func boolFn(v bool, err error) func() (bool, error) {
-	return func() (bool, error) { return v, err }
-}
-
-func oidcAuth(caNames ...string) *configv1.Authentication {
-	auth := &configv1.Authentication{Spec: configv1.AuthenticationSpec{Type: configv1.AuthenticationTypeOIDC}}
-	for _, name := range caNames {
-		p := configv1.OIDCProvider{}
-		p.Issuer.CertificateAuthority.Name = name
-		auth.Spec.OIDCProviders = append(auth.Spec.OIDCProviders, p)
-	}
-	return auth
-}
-
-func TestOIDCIssuersProber(t *testing.T) {
-	boom := errors.New("boom")
-	integrated := &configv1.Authentication{Spec: configv1.AuthenticationSpec{Type: configv1.AuthenticationTypeIntegratedOAuth}}
-	oidc := oidcAuth()
-
-	tests := []struct {
-		name        string
-		auth        *configv1.Authentication
-		authErr     error
-		proxy, hook func() (bool, error)
-		wantAuth    bool
-		wantProbed  bool
-		wantErr     bool
+func TestProbedOIDCProviders(t *testing.T) {
+	proxyGate := features.FeatureGateAuthenticationComponentProxyExternalOIDC
+	webhookGate := features.FeatureGateExternalOIDCAsWebhook
+	claimsGate := features.FeatureGateExternalOIDCExternalClaimsSourcing
+	known := sets.New(proxyGate, webhookGate, claimsGate)
+	oidc := &configv1.Authentication{Spec: configv1.AuthenticationSpec{
+		Type: configv1.AuthenticationTypeOIDC, OIDCProviders: []configv1.OIDCProvider{{Name: "issuer"}},
+	}}
+	failure := errors.New("not synced")
+	for _, tt := range []struct {
+		name              string
+		auth              *configv1.Authentication
+		authErr, gatesErr error
+		enabled           []configv1.FeatureGateName
+		want              []configv1.OIDCProvider
+		wantErr           error
 	}{
-		{name: "auth error", authErr: boom, proxy: boolFn(true, nil), hook: boolFn(true, nil), wantErr: true},
-		{name: "integrated oauth", auth: integrated, proxy: boolFn(true, nil), hook: boolFn(true, nil)},
-		{name: "gate disabled", auth: oidc, proxy: boolFn(false, nil), hook: boolFn(true, nil)},
-		{name: "gate error", auth: oidc, proxy: boolFn(false, boom), hook: boolFn(true, nil), wantErr: true},
-		{name: "webhook architecture not required", auth: oidc, proxy: boolFn(true, nil), hook: boolFn(false, nil), wantAuth: true},
-		{name: "webhook architecture error", auth: oidc, proxy: boolFn(true, nil), hook: boolFn(false, boom), wantAuth: true, wantErr: true},
-		{name: "probed", auth: oidc, proxy: boolFn(true, nil), hook: boolFn(true, nil), wantAuth: true, wantProbed: true},
-	}
-	for _, tt := range tests {
+		{name: "auth error", authErr: failure, wantErr: failure},
+		{name: "integrated OAuth skips gates", auth: &configv1.Authentication{}, gatesErr: failure},
+		{name: "gate error", auth: oidc, gatesErr: failure, wantErr: failure},
+		{name: "proxy gate disabled", auth: oidc, enabled: []configv1.FeatureGateName{webhookGate}},
+		{name: "direct OIDC", auth: oidc, enabled: []configv1.FeatureGateName{proxyGate}},
+		{name: "webhook", auth: oidc, enabled: []configv1.FeatureGateName{proxyGate, webhookGate}, want: oidc.Spec.OIDCProviders},
+		{name: "external claims", auth: oidc, enabled: []configv1.FeatureGateName{proxyGate, claimsGate}, want: oidc.Spec.OIDCProviders},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
-			auth, probed, err := oidcIssuersProber(
+			gates := featuregates.NewFeatureGate(tt.enabled, sets.List(known.Difference(sets.New(tt.enabled...))))
+			got, err := probedOIDCProviders(
 				func() (*configv1.Authentication, error) { return tt.auth, tt.authErr },
-				tt.proxy, tt.hook,
+				func() (featuregates.FeatureGate, error) { return gates, tt.gatesErr },
 			)()
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			require.ErrorIs(t, err, tt.wantErr)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestResolveProxyForProbes(t *testing.T) {
+	proxy := proxyconfig.ResolvedProxy{HTTPSProxy: "https://proxy.example.org", TrustedCA: types.NamespacedName{Namespace: "openshift-config", Name: "proxy-ca"}}
+	failure := errors.New("not synced")
+	for _, tt := range []struct {
+		name                          string
+		proxy                         proxyconfig.ResolvedProxy
+		available                     bool
+		issuer                        string
+		availabilityErr, providersErr error
+		want                          proxyconfig.ResolvedProxy
+		wantErr                       error
+	}{
+		{name: "no proxy skips mode lookup", availabilityErr: failure},
+		{name: "mode lookup failed", proxy: proxy, availabilityErr: failure, wantErr: failure},
+		{name: "OAuth still serving", proxy: proxy, providersErr: failure, want: proxy},
+		{name: "serving OIDC without issuer probes", proxy: proxy, available: true},
+		{name: "issuer lookup failed", proxy: proxy, available: true, providersErr: failure, wantErr: failure},
+		{name: "serving OIDC with issuer probes", proxy: proxy, available: true, issuer: "https://issuer.example.org", want: proxy},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			probes := proxyConfigProbes{
+				proxyResolver: &proxyfake.ProxyResolver{Proxy: tt.proxy},
+				oidcAvailable: func() (bool, error) { return tt.available, tt.availabilityErr },
+				oidcProviders: func() ([]configv1.OIDCProvider, error) {
+					return []configv1.OIDCProvider{{Issuer: configv1.TokenIssuer{URL: tt.issuer}}}, tt.providersErr
+				},
 			}
-			if probed != tt.wantProbed {
-				t.Errorf("probed = %v, want %v", probed, tt.wantProbed)
-			}
-			if (auth != nil) != tt.wantAuth {
-				t.Errorf("auth returned = %v, want %v", auth != nil, tt.wantAuth)
+			got, err := probes.ResolveProxy()
+			require.ErrorIs(t, err, tt.wantErr)
+			if err == nil {
+				require.Equal(t, tt.want, got)
 			}
 		})
 	}
 }
 
 func TestOAuthRouteHealthzEndpoints(t *testing.T) {
-	boom := errors.New("boom")
-	route := func(admitted corev1.ConditionStatus, tls bool) *routev1.Route {
-		r := &routev1.Route{Status: routev1.RouteStatus{Ingress: []routev1.RouteIngress{{
-			Host:       "oauth.example.com",
-			Conditions: []routev1.RouteIngressCondition{{Type: routev1.RouteAdmitted, Status: admitted}},
-		}}}}
-		if tls {
-			r.Spec.TLS = &routev1.TLSConfig{}
-		}
-		return r
+	route := &routev1.Route{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "openshift-authentication", Name: "oauth-openshift"},
+		Spec:       routev1.RouteSpec{TLS: &routev1.TLSConfig{}},
 	}
-
-	tests := []struct {
+	admitted := route.DeepCopy()
+	admitted.Status.Ingress = []routev1.RouteIngress{{
+		Host: "oauth.example.com", Conditions: []routev1.RouteIngressCondition{{Type: routev1.RouteAdmitted, Status: corev1.ConditionTrue}},
+	}}
+	for _, tt := range []struct {
 		name      string
-		oidc      func() (bool, error)
+		available bool
+		modeErr   error
 		route     *routev1.Route
-		routeErr  error
 		want      []string
 		wantErr   bool
-		wantFetch bool
 	}{
-		{name: "oidc available skips the route", oidc: boolFn(true, nil)},
-		{name: "oidc check error", oidc: boolFn(false, boom), wantErr: true},
-		{name: "route error", oidc: boolFn(false, nil), routeErr: boom, wantErr: true, wantFetch: true},
-		{name: "route not admitted", oidc: boolFn(false, nil), route: route(corev1.ConditionFalse, true), wantErr: true, wantFetch: true},
-		{name: "healthz url", oidc: boolFn(false, nil), route: route(corev1.ConditionTrue, true), want: []string{"https://oauth.example.com/healthz"}, wantFetch: true},
-	}
-	for _, tt := range tests {
+		{name: "OIDC serving skips route", available: true},
+		{name: "mode error", modeErr: errors.New("not synced"), wantErr: true},
+		{name: "missing route", wantErr: true},
+		{name: "unadmitted route", route: route, wantErr: true},
+		{name: "admitted route", route: admitted, want: []string{"https://oauth.example.com/healthz"}},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
-			fetched := false
-			got, err := oauthRouteHealthzEndpoints(tt.oidc, func() (*routev1.Route, error) {
-				fetched = true
-				return tt.route, tt.routeErr
-			})()
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			probes := proxyConfigProbes{
+				oidcAvailable: func() (bool, error) { return tt.available, tt.modeErr },
+				getRoute: func(name string) (*routev1.Route, error) {
+					require.Equal(t, "oauth-openshift", name)
+					require.False(t, tt.available)
+					require.NoError(t, tt.modeErr)
+					if tt.route == nil {
+						return nil, errors.New("missing route")
+					}
+					return tt.route, nil
+				},
 			}
-			if fetched != tt.wantFetch {
-				t.Errorf("route fetched = %v, want %v", fetched, tt.wantFetch)
-			}
-			var gotStr []string
-			for _, u := range got {
-				gotStr = append(gotStr, u.String())
-			}
-			if !reflect.DeepEqual(gotStr, tt.want) {
-				t.Errorf("endpoints = %v, want %v", gotStr, tt.want)
-			}
+			got, err := probes.oauthRouteHealthzEndpoints()
+			require.Equal(t, tt.wantErr, err != nil)
+			require.Equal(t, tt.want, endpointStrings(got))
 		})
 	}
 }
 
-func TestOIDCIssuerCABundles(t *testing.T) {
-	boom := errors.New("boom")
-	validPEM := func() string {
-		// self-signed throwaway certificate, only used for PEM parsing
-		return `-----BEGIN CERTIFICATE-----
-MIIBhTCCASugAwIBAgIQIRi6zePL6mKjOipn+dNuaTAKBggqhkjOPQQDAjASMRAw
-DgYDVQQKEwdBY21lIENvMB4XDTE3MTAyMDE5NDMwNloXDTE4MTAyMDE5NDMwNlow
-EjEQMA4GA1UEChMHQWNtZSBDbzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABD0d
-7VNhbWvZLWPuj/RtHFjvtJBEwOkhbN/BnnE8rnZR8+sbwnc/KhCk3FhnpHZnQz7B
-5aETbbIgmuvewdjvSBSjYzBhMA4GA1UdDwEB/wQEAwICpDATBgNVHSUEDDAKBggr
-BgEFBQcDATAPBgNVHRMBAf8EBTADAQH/MCkGA1UdEQQiMCCCDmxvY2FsaG9zdDo1
-NDUzgg4xMjcuMC4wLjE6NTQ1MzAKBggqhkjOPQQDAgNIADBFAiEA2zpJEPQyz6/l
-Wf86aX6PepsntZv2GYlA5UpabfT2EZICICpJ5h/iI+i341gBmLiAFQOyTDT+/wQc
-6MF9+Yw1Yy0t
------END CERTIFICATE-----`
-	}()
-	cms := map[string]*corev1.ConfigMap{
-		"good":  {Data: map[string]string{"ca-bundle.crt": validPEM}},
-		"empty": {Data: map[string]string{}},
-		"junk":  {Data: map[string]string{"ca-bundle.crt": "not a pem"}},
+func issuerCAs(names ...string) []configv1.OIDCProvider {
+	var providers []configv1.OIDCProvider
+	for _, name := range names {
+		providers = append(providers, configv1.OIDCProvider{Issuer: configv1.TokenIssuer{CertificateAuthority: configv1.ConfigMapNameReference{Name: name}}})
 	}
-	get := func(name string) (*corev1.ConfigMap, error) {
-		if cm, ok := cms[name]; ok {
-			return cm, nil
-		}
-		return nil, apierrors.NewNotFound(corev1.Resource("configmaps"), name)
-	}
-	probed := func(auth *configv1.Authentication, ok bool, err error) func() (*configv1.Authentication, bool, error) {
-		return func() (*configv1.Authentication, bool, error) { return auth, ok, err }
-	}
+	return providers
+}
 
-	tests := []struct {
-		name    string
-		probed  func() (*configv1.Authentication, bool, error)
-		want    int
-		wantErr bool
-	}{
-		{name: "probe error", probed: probed(nil, false, boom), wantErr: true},
-		{name: "not probed", probed: probed(oidcAuth("good"), false, nil)},
-		{name: "valid bundle", probed: probed(oidcAuth("good"), true, nil), want: 1},
-		{name: "duplicates counted once", probed: probed(oidcAuth("good", "good"), true, nil), want: 1},
-		{name: "missing, empty and unparsable are skipped", probed: probed(oidcAuth("missing", "empty", "junk", "good"), true, nil), want: 1},
-		{name: "no CA configured", probed: probed(oidcAuth(""), true, nil)},
+func TestOIDCIssuerCABundles(t *testing.T) {
+	_, pem := transporttest.MakeSelfSignedCA(t)
+	data := map[string]string{"good": string(pem), "junk": "invalid PEM"}
+	resolveIssuerCA := func(name string) (string, error) {
+		value, ok := data[name]
+		if !ok {
+			return "", errors.New("missing configmap")
+		}
+		return value, nil
 	}
-	for _, tt := range tests {
+	for _, tt := range []struct {
+		name      string
+		providers []configv1.OIDCProvider
+		err       error
+		want      [][]byte
+	}{
+		{name: "issuer lookup failed", err: errors.New("not synced")},
+		{name: "issuer probes disabled"},
+		{name: "skip unusable CAs and deduplicate valid bundles", providers: issuerCAs("", "missing", "junk", "good", "good"), want: [][]byte{pem}},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := oidcIssuerCABundles(tt.probed, get)()
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			probes := proxyConfigProbes{
+				oidcProviders:   func() ([]configv1.OIDCProvider, error) { return tt.providers, tt.err },
+				resolveIssuerCA: resolveIssuerCA,
 			}
-			if len(got) != tt.want {
-				t.Errorf("got %d bundles, want %d", len(got), tt.want)
-			}
+			got, err := probes.oidcIssuerCABundles()
+			require.ErrorIs(t, err, tt.err)
+			require.Equal(t, tt.want, got)
 		})
 	}
 }
 
 func TestProxyConfigMapFilter(t *testing.T) {
-	boom := errors.New("boom")
 	cm := func(name string) *corev1.ConfigMap {
 		return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: name}}
 	}
-	caName := func(name string, err error) func() (string, error) {
-		return func() (string, error) { return name, err }
-	}
-	probed := func(auth *configv1.Authentication, ok bool, err error) func() (*configv1.Authentication, bool, error) {
-		return func() (*configv1.Authentication, bool, error) { return auth, ok, err }
-	}
-
-	tests := []struct {
-		name   string
-		obj    interface{}
-		ca     func() (string, error)
-		probed func() (*configv1.Authentication, bool, error)
-		want   bool
+	failure := errors.New("not synced")
+	for _, tt := range []struct {
+		name                   string
+		obj                    any
+		providers              []configv1.OIDCProvider
+		proxyErr, providersErr error
+		want                   bool
 	}{
-		{name: "object without name", obj: "not an object", ca: caName("proxy-ca", nil), probed: probed(nil, false, nil), want: true},
-		{name: "proxy CA", obj: cm("proxy-ca"), ca: caName("proxy-ca", nil), probed: probed(nil, false, nil), want: true},
-		{name: "proxy resolution error", obj: cm("other"), ca: caName("", boom), probed: probed(nil, false, nil), want: true},
-		{name: "probe error", obj: cm("other"), ca: caName("proxy-ca", nil), probed: probed(nil, false, boom), want: true},
-		{name: "unrelated, not probing", obj: cm("other"), ca: caName("proxy-ca", nil), probed: probed(oidcAuth("issuer-ca"), false, nil), want: false},
-		{name: "issuer CA while probing", obj: cm("issuer-ca"), ca: caName("proxy-ca", nil), probed: probed(oidcAuth("issuer-ca"), true, nil), want: true},
-		{name: "issuer CA while not probing", obj: cm("issuer-ca"), ca: caName("proxy-ca", nil), probed: probed(oidcAuth("issuer-ca"), false, nil), want: false},
-		{name: "unrelated while probing", obj: cm("other"), ca: caName("proxy-ca", nil), probed: probed(oidcAuth("issuer-ca"), true, nil), want: false},
-		{name: "tombstone", obj: cache.DeletedFinalStateUnknown{Obj: cm("proxy-ca")}, ca: caName("proxy-ca", nil), probed: probed(nil, false, nil), want: true},
-	}
-	for _, tt := range tests {
+		{name: "unknown object", obj: "not an object", want: true},
+		{name: "proxy CA", obj: cm("proxy-ca"), want: true},
+		{name: "proxy lookup failed", obj: cm("other"), proxyErr: failure, want: true},
+		{name: "issuer lookup failed", obj: cm("other"), providersErr: failure, want: true},
+		{name: "issuer CA while probing", obj: cm("issuer-ca"), providers: issuerCAs("issuer-ca"), want: true},
+		{name: "issuer CA while disabled", obj: cm("issuer-ca")},
+		{name: "unrelated while probing", obj: cm("other"), providers: issuerCAs("issuer-ca")},
+		{name: "deleted proxy CA", obj: cache.DeletedFinalStateUnknown{Key: "openshift-config/proxy-ca"}, want: true},
+		{name: "unrelated deletion", obj: cache.DeletedFinalStateUnknown{Key: "openshift-config/other"}},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := proxyConfigMapFilter(tt.ca, tt.probed)(tt.obj); got != tt.want {
-				t.Errorf("got %v, want %v", got, tt.want)
+			probes := proxyConfigProbes{
+				proxyResolver: &proxyfake.ProxyResolver{Proxy: proxyconfig.ResolvedProxy{TrustedCA: types.NamespacedName{Namespace: "openshift-config", Name: "proxy-ca"}}, Err: tt.proxyErr},
+				oidcProviders: func() ([]configv1.OIDCProvider, error) { return tt.providers, tt.providersErr },
 			}
+			require.Equal(t, tt.want, probes.configMapFilter(tt.obj))
 		})
 	}
 }

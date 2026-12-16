@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/openshift/library-go/pkg/operator/proxyconfig"
 	"github.com/openshift/library-go/pkg/operator/v1helpers"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -79,7 +80,7 @@ type OAuthAPIServerWorkload struct {
 	authConfigChecker         authConfigChecker
 	featureGateAccessor       featuregates.FeatureGateAccess
 	resourceSyncer            resourcesynccontroller.ResourceSyncer
-	proxyResolver             common.ProxyResolver
+	proxyResolver             proxyconfig.ProxyResolver
 	// sourceConfigMapLister lists ConfigMaps in openshift-config, used to
 	// validate the proxy trustedCA source before registering it for sync.
 	sourceConfigMapLister    corev1listers.ConfigMapLister
@@ -105,7 +106,7 @@ func NewOAuthAPIServerWorkload(
 	kasReadyForLegacyRemoval func() (bool, error),
 	versionRecorder status.VersionGetter,
 	resourceSyncer resourcesynccontroller.ResourceSyncer,
-	proxyResolver common.ProxyResolver,
+	proxyResolver proxyconfig.ProxyResolver,
 	sourceConfigMapLister corev1listers.ConfigMapLister,
 ) *OAuthAPIServerWorkload {
 	return &OAuthAPIServerWorkload{
