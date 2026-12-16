@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"slices"
 	"time"
 
 	"github.com/openshift/multi-operator-manager/pkg/library/libraryapplyconfiguration"
 
 	configv1 "github.com/openshift/api/config/v1"
+	"github.com/openshift/api/features"
 	operatorv1 "github.com/openshift/api/operator/v1"
 	routev1 "github.com/openshift/api/route/v1"
 	"github.com/openshift/cluster-authentication-operator/bindata"
@@ -62,8 +62,8 @@ import (
 	"github.com/openshift/library-go/pkg/operator/staticresourcecontroller"
 	"github.com/openshift/library-go/pkg/operator/status"
 	"github.com/openshift/library-go/pkg/operator/v1helpers"
-	"github.com/openshift/library-go/pkg/route/routeapihelpers"
 	certapiv1 "k8s.io/api/certificates/v1"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
@@ -345,18 +345,11 @@ func prepareOauthOperator(
 	oauthLister := informerFactories.operatorConfigInformer.Config().V1().OAuths().Lister()
 	openshiftConfigConfigMaps := informerFactories.kubeInformersForNamespaces.InformersFor("openshift-config").Core().V1().ConfigMaps()
 
-	// The oauth-apiserver talks to the external OIDC issuers through the proxy, but only in the webhook architecture.
-	oidcIssuersProbed := func() (*configv1.Authentication, bool, error) {
-		auth, err := authConfigChecker.AuthConfig()
-		if err != nil {
-			return nil, false, err
-		}
-		if auth.Spec.Type != configv1.AuthenticationTypeOIDC {
-			return nil, false, nil
-		}
-		webhookArchitecture, err := externalOIDCWebhookArchitectureRequired(featureGateAccessor)
-		return auth, webhookArchitecture, err
-	}
+	oidcIssuersProbed := oidcIssuersProber(
+		authConfigChecker.AuthConfig,
+		authProxyEnabledFunc(featureGateAccessor, features.FeatureGateAuthenticationComponentProxyExternalOIDC),
+		func() (bool, error) { return externalOIDCWebhookArchitectureRequired(featureGateAccessor) },
+	)
 
 	proxyConfigController := proxyconfig.NewProxyConfigController(
 		"ProxyConfig",
@@ -371,21 +364,12 @@ func prepareOauthOperator(
 		// Integrated OAuth only: the oauth route's /healthz must be reachable the way NO_PROXY says
 		// (directly when covered, through the proxy otherwise), so any inconsistency, including the
 		// route being down, Degrades the operator. Skipped once OIDC is serving, as the route is gone.
-		proxyconfig.WithEndpoints(proxyconfig.DegradeOnFailure, func() ([]*url.URL, error) {
-			if oidcAvailable, err := authConfigChecker.OIDCAvailable(); err != nil || oidcAvailable {
-				return nil, err
-			}
-			route, err := oauthRouteInformer.Lister().Routes("openshift-authentication").Get("oauth-openshift")
-			if err != nil {
-				return nil, err
-			}
-			routeURL, _, err := routeapihelpers.IngressURI(route, "")
-			if err != nil {
-				return nil, err
-			}
-			routeURL.Path = "healthz"
-			return []*url.URL{routeURL}, nil
-		}),
+		proxyconfig.WithEndpoints(proxyconfig.DegradeOnFailure, oauthRouteHealthzEndpoints(
+			authConfigChecker.OIDCAvailable,
+			func() (*routev1.Route, error) {
+				return oauthRouteInformer.Lister().Routes("openshift-authentication").Get("oauth-openshift")
+			},
+		)),
 
 		// External OIDC only: the issuers' discovery documents are checked against NO_PROXY as well.
 		// An issuer can be down regardless of the proxy, so only a definite mismatch Degrades
@@ -423,31 +407,9 @@ func prepareOauthOperator(
 
 		// External OIDC only: trust the issuers' own CA bundles on top of the base trust, as the
 		// oauth-apiserver does, so issuers with a private CA do not produce false warnings.
-		proxyconfig.WithTrustedCABundles(func() ([][]byte, error) {
-			auth, probed, err := oidcIssuersProbed()
-			if err != nil || !probed {
-				return nil, err
-			}
-			var bundles [][]byte
-			for _, name := range oidcIssuerCAConfigMapNames(auth) {
-				cm, err := openshiftConfigConfigMaps.Lister().ConfigMaps("openshift-config").Get(name)
-				if err != nil {
-					// A missing CA is reported by the external OIDC controller already.
-					klog.Warningf("skipping OIDC issuer CA configmap %q for the proxy check: %v", name, err)
-					continue
-				}
-				if data := cm.Data["ca-bundle.crt"]; len(data) > 0 {
-					// An unparsable bundle would fail the creation of the probe clients and thus all
-					// the proxy checks, so skip it. The external OIDC controller reports it.
-					if !x509.NewCertPool().AppendCertsFromPEM([]byte(data)) {
-						klog.Warningf("skipping OIDC issuer CA configmap %q for the proxy check: no valid PEM certificates in ca-bundle.crt", name)
-						continue
-					}
-					bundles = append(bundles, []byte(data))
-				}
-			}
-			return bundles, nil
-		}),
+		proxyconfig.WithTrustedCABundles(oidcIssuerCABundles(oidcIssuersProbed, func(name string) (*corev1.ConfigMap, error) {
+			return openshiftConfigConfigMaps.Lister().ConfigMaps("openshift-config").Get(name)
+		})),
 
 		proxyconfig.WithInformers(append(
 			common.AuthConfigCheckerInformers[factory.Informer](&authConfigChecker),
@@ -456,20 +418,13 @@ func prepareOauthOperator(
 		)...),
 
 		// Only the ConfigMaps read during the sync trigger it: the proxy trusted CA and the OIDC issuer CAs.
-		proxyconfig.WithFilteredInformers(func(obj interface{}) bool {
-			name, ok := objectName(obj)
-			if !ok {
-				return true
-			}
-			if proxy, err := proxyResolver.ResolveProxy(); err != nil || proxy.TrustedCA.Name == name {
-				return true
-			}
-			auth, probed, err := oidcIssuersProbed()
-			if err != nil {
-				return true
-			}
-			return probed && slices.Contains(oidcIssuerCAConfigMapNames(auth), name)
-		}, openshiftConfigConfigMaps.Informer()),
+		proxyconfig.WithFilteredInformers(proxyConfigMapFilter(
+			func() (string, error) {
+				proxy, err := proxyResolver.ResolveProxy()
+				return proxy.TrustedCA.Name, err
+			},
+			oidcIssuersProbed,
+		), openshiftConfigConfigMaps.Informer()),
 	)
 
 	customRouteController := componentroutesecretsync.NewCustomRouteController(
