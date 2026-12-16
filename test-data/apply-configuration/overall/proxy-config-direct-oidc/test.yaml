@@ -1,0 +1,9 @@
+binaryName: ./authentication-operator
+testName: direct OIDC skips component proxy validation
+description: >
+  The kube-apiserver serves external OIDC directly. The integrated OAuth route
+  and proxy CA ConfigMaps are absent because this mode has no proxy probes.
+controllers:
+  - TODO-proxyConfigController
+testType: ApplyConfiguration
+now: 2025-08-07T22:38:20Z

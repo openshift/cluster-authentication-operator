@@ -1,0 +1,8 @@
+apiVersion: operator.openshift.io/v1
+kind: KubeAPIServer
+metadata:
+  name: cluster
+status:
+  nodeStatuses:
+  - nodeName: control-plane-0
+    currentRevision: 1

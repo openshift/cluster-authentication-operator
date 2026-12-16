@@ -30,6 +30,7 @@ import (
 	"github.com/openshift/library-go/pkg/controller/factory"
 	"github.com/openshift/library-go/pkg/operator/apiserver/controller/workload"
 	"github.com/openshift/library-go/pkg/operator/events"
+	"github.com/openshift/library-go/pkg/operator/proxyconfig"
 	"github.com/openshift/library-go/pkg/operator/resource/resourceapply"
 	"github.com/openshift/library-go/pkg/operator/resource/resourcemerge"
 	"github.com/openshift/library-go/pkg/operator/resource/resourceread"
@@ -71,7 +72,7 @@ type oauthServerDeploymentSyncer struct {
 	sourceConfigMapLister corev1listers.ConfigMapLister
 
 	resourceSyncer resourcesynccontroller.ResourceSyncer
-	proxyResolver  common.ProxyResolver
+	proxyResolver  proxyconfig.ProxyResolver
 
 	authConfigChecker          common.AuthConfigChecker
 	bootstrapUserDataGetter    bootstrap.BootstrapUserDataGetter
@@ -224,7 +225,7 @@ func (c *oauthServerDeploymentSyncer) Sync(ctx context.Context, syncContext fact
 	resourceVersions := []string{}
 
 	resourceVersions = append(resourceVersions,
-		fmt.Sprintf("proxy:%s:%s:%s", proxy.HTTPProxy, proxy.HTTPSProxy, proxy.NoProxy))
+		fmt.Sprintf("proxy:%s:%s:%s", proxy.HTTPProxy, proxy.HTTPSProxy, strings.Join(proxy.NoProxy, ",")))
 
 	configResourceVersions, err := c.getConfigResourceVersions()
 	if err != nil {
@@ -265,7 +266,7 @@ func (c *oauthServerDeploymentSyncer) Sync(ctx context.Context, syncContext fact
 		})
 	}
 
-	if err := c.syncComponentProxyCA(proxy.TrustedCAName, expectedDeployment); err != nil {
+	if err := c.syncComponentProxyCA(proxy.TrustedCA.Name, expectedDeployment); err != nil {
 		return nil, false, append(errs, fmt.Errorf("syncing component proxy CA: %w", err))
 	}
 

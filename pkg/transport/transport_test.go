@@ -2,7 +2,6 @@ package transport
 
 import (
 	"crypto/x509"
-	"encoding/pem"
 	"net/http"
 	"testing"
 	"time"
@@ -19,15 +18,11 @@ import (
 )
 
 func TestNewTransport(t *testing.T) {
-	_, caPEM := transporttest.MakeSelfSignedCA(t)
-
-	ca, _ := transporttest.MakeSelfSignedCA(t)
+	ca, caPEM := transporttest.MakeSelfSignedCA(t)
 	clientCfg, err := ca.MakeClientCertificateForDuration(&user.DefaultInfo{Name: "test-client"}, time.Hour)
 	require.NoError(t, err)
 	certPEM, keyPEM, err := clientCfg.GetPEMBytes()
 	require.NoError(t, err)
-	certBlock, _ := pem.Decode(certPEM)
-	require.NotNil(t, certBlock)
 
 	checkErrorContains := func(want string) func(*testing.T, *http.Transport, error) {
 		return func(t *testing.T, tr *http.Transport, err error) {
@@ -49,7 +44,8 @@ func TestNewTransport(t *testing.T) {
 			name: "nil caData returns transport without RootCAs",
 			check: func(t *testing.T, tr *http.Transport, err error) {
 				require.NoError(t, err)
-				require.Nil(t, transporttest.RootCAs(t, tr))
+				require.NotNil(t, tr.TLSClientConfig)
+				require.Nil(t, tr.TLSClientConfig.RootCAs)
 			},
 		},
 		{
@@ -67,7 +63,10 @@ func TestNewTransport(t *testing.T) {
 			caData: caPEM,
 			check: func(t *testing.T, tr *http.Transport, err error) {
 				require.NoError(t, err)
-				transporttest.RequirePoolContains(t, transporttest.RootCAs(t, tr), caPEM)
+				require.NotNil(t, tr.TLSClientConfig)
+				require.NotNil(t, tr.TLSClientConfig.RootCAs)
+				_, err = ca.Config.Certs[0].Verify(x509.VerifyOptions{Roots: tr.TLSClientConfig.RootCAs})
+				require.NoError(t, err)
 			},
 		},
 		{
@@ -87,7 +86,7 @@ func TestNewTransport(t *testing.T) {
 				require.NoError(t, err)
 				require.NotNil(t, tr.TLSClientConfig)
 				require.Len(t, tr.TLSClientConfig.Certificates, 1)
-				require.Equal(t, certBlock.Bytes, tr.TLSClientConfig.Certificates[0].Certificate[0])
+				require.Equal(t, clientCfg.Certs[0].Raw, tr.TLSClientConfig.Certificates[0].Certificate[0])
 			},
 		},
 		{
@@ -174,72 +173,6 @@ func TestLoadCAData(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.Equal(t, tt.want, got)
-		})
-	}
-}
-
-func TestAppendPEMCerts(t *testing.T) {
-	_, ca1PEM := transporttest.MakeSelfSignedCA(t)
-	_, ca2PEM := transporttest.MakeSelfSignedCA(t)
-
-	malformedCert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("not-a-der-cert")})
-	nonCertBlock := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: []byte("irrelevant")})
-
-	tests := []struct {
-		name       string
-		data       []byte
-		wantOK     bool
-		wantErr    string
-		wantInPool [][]byte
-	}{
-		{
-			name:       "valid single cert",
-			data:       ca1PEM,
-			wantOK:     true,
-			wantInPool: [][]byte{ca1PEM},
-		},
-		{
-			name:       "valid multiple certs",
-			data:       append(ca1PEM, ca2PEM...),
-			wantOK:     true,
-			wantInPool: [][]byte{ca1PEM, ca2PEM},
-		},
-		{
-			name:   "empty data",
-			data:   nil,
-			wantOK: false,
-		},
-		{
-			name:   "non-CERTIFICATE block skipped",
-			data:   nonCertBlock,
-			wantOK: false,
-		},
-		{
-			name:    "malformed CERTIFICATE block returns error with index",
-			data:    malformedCert,
-			wantErr: "failed to parse certificate at index 0",
-		},
-		{
-			name:       "malformed cert after valid cert returns error with index and partial pool",
-			data:       append(ca1PEM, malformedCert...),
-			wantOK:     true,
-			wantErr:    "failed to parse certificate at index 1",
-			wantInPool: [][]byte{ca1PEM},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			pool := x509.NewCertPool()
-			ok, err := AppendPEMCerts(pool, tt.data)
-			if tt.wantErr != "" {
-				require.ErrorContains(t, err, tt.wantErr)
-			} else {
-				require.NoError(t, err)
-			}
-			require.Equal(t, tt.wantOK, ok)
-			if len(tt.wantInPool) > 0 {
-				transporttest.RequirePoolContains(t, pool, tt.wantInPool...)
-			}
 		})
 	}
 }

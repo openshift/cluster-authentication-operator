@@ -25,7 +25,6 @@ import (
 	"github.com/openshift/cluster-authentication-operator/pkg/controllers/oauthclientscontroller"
 	"github.com/openshift/cluster-authentication-operator/pkg/controllers/oauthendpoints"
 	"github.com/openshift/cluster-authentication-operator/pkg/controllers/payload"
-	"github.com/openshift/cluster-authentication-operator/pkg/controllers/proxyconfig"
 	"github.com/openshift/cluster-authentication-operator/pkg/controllers/readiness"
 	"github.com/openshift/cluster-authentication-operator/pkg/controllers/routercerts"
 	"github.com/openshift/cluster-authentication-operator/pkg/controllers/serviceca"
@@ -51,6 +50,7 @@ import (
 	encryptionsecrets "github.com/openshift/library-go/pkg/operator/encryption/secrets"
 	"github.com/openshift/library-go/pkg/operator/management"
 	"github.com/openshift/library-go/pkg/operator/managementstatecontroller"
+	"github.com/openshift/library-go/pkg/operator/proxyconfig"
 	"github.com/openshift/library-go/pkg/operator/resource/resourceapply"
 	"github.com/openshift/library-go/pkg/operator/resourcesynccontroller"
 	"github.com/openshift/library-go/pkg/operator/revisioncontroller"
@@ -338,20 +338,41 @@ func prepareOauthOperator(
 		authOperatorInput.eventRecorder,
 	)
 
-	proxyConfigController := proxyconfig.NewProxyConfigChecker(
-		informerFactories.namespacedOpenshiftAuthenticationRoutes.Route().V1().Routes(),
+	oauthRouteInformer := informerFactories.namespacedOpenshiftAuthenticationRoutes.Route().V1().Routes()
+	oauthInformer := informerFactories.operatorConfigInformer.Config().V1().OAuths()
+	openshiftConfigConfigMaps := informerFactories.kubeInformersForNamespaces.InformersFor("openshift-config").Core().V1().ConfigMaps()
+	probes := &proxyConfigProbes{
+		proxyResolver:   &proxyResolver,
+		oidcAvailable:   authConfigChecker.OIDCAvailable,
+		oidcProviders:   probedOIDCProviders(authConfigChecker.AuthConfig, featureGateAccessor.CurrentFeatureGates),
+		getRoute:        oauthRouteInformer.Lister().Routes(componentroutesecretsync.OAuthComponentRouteNamespace).Get,
+		getOAuth:        oauthInformer.Lister().Get,
+		resolveIssuerCA: common.NewOIDCIssuerCAResolver(openshiftConfigConfigMaps.Lister()),
+	}
+
+	proxyConfigController := proxyconfig.NewProxyConfigController(
+		"ProxyConfig",
+		probes,
 		informerFactories.kubeInformersForNamespaces,
-		authConfigChecker,
-		"openshift-authentication",
-		"oauth-openshift",
 		map[string][]string{
 			"openshift-authentication-operator": {"trusted-ca-bundle"},
 			"openshift-config-managed":          {"default-ingress-cert"},
 		},
-		authOperatorInput.eventRecorder,
 		authOperatorInput.authenticationOperatorClient,
-		informerFactories.operatorConfigInformer.Config().V1().OAuths().Lister(),
-		&proxyResolver,
+		authOperatorInput.eventRecorder,
+		proxyconfig.WithEndpoints(proxyconfig.DegradeOnFailure, probes.oauthRouteHealthzEndpoints),
+		// An external issuer can be down for reasons unrelated to the proxy.
+		proxyconfig.WithEndpoints(proxyconfig.DegradeOnNoProxyMismatch, probes.oidcIssuerEndpoints),
+		proxyconfig.WithEndpointWarnings("OIDCIssuerUnreachable", probes.oidcIssuerEndpoints),
+		proxyconfig.WithEndpointWarnings("IdPEndpointUnreachable", probes.oauthIDPEndpoints),
+		proxyconfig.WithTrustedCABundles(probes.oidcIssuerCABundles),
+		proxyconfig.WithInformers(append(
+			common.AuthConfigCheckerInformers[factory.Informer](&authConfigChecker),
+			oauthRouteInformer.Informer(),
+			oauthInformer.Informer(),
+			proxyResolver.Informer(),
+		)...),
+		proxyconfig.WithFilteredInformers(probes.configMapFilter, openshiftConfigConfigMaps.Informer()),
 	)
 
 	customRouteController := componentroutesecretsync.NewCustomRouteController(

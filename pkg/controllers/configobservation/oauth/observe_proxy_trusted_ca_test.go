@@ -8,12 +8,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
 	clocktesting "k8s.io/utils/clock/testing"
 
 	"github.com/openshift/library-go/pkg/operator/events"
+	"github.com/openshift/library-go/pkg/operator/proxyconfig"
+	proxyfake "github.com/openshift/library-go/pkg/operator/proxyconfig/fake"
 
-	"github.com/openshift/cluster-authentication-operator/pkg/controllers/common"
-	"github.com/openshift/cluster-authentication-operator/pkg/controllers/common/fake"
 	"github.com/openshift/cluster-authentication-operator/pkg/controllers/configobservation/oauth"
 )
 
@@ -24,24 +25,22 @@ func TestObserveComponentProxyTrustedCA(t *testing.T) {
 		},
 	}
 
-	noProxy := &fake.ProxyResolver{
-		Proxy: common.ResolvedProxy{},
-	}
-	proxyWithCA := &fake.ProxyResolver{
-		Proxy: common.ResolvedProxy{
-			HTTPSProxy:    "https://proxy:3128",
-			TrustedCAName: "my-proxy-ca",
+	noProxy := &proxyfake.ProxyResolver{}
+	proxyWithCA := &proxyfake.ProxyResolver{
+		Proxy: proxyconfig.ResolvedProxy{
+			HTTPSProxy: "https://proxy:3128",
+			TrustedCA:  types.NamespacedName{Namespace: "openshift-config", Name: "my-proxy-ca"},
 		},
 	}
-	proxyWithoutCA := &fake.ProxyResolver{
-		Proxy: common.ResolvedProxy{
+	proxyWithoutCA := &proxyfake.ProxyResolver{
+		Proxy: proxyconfig.ResolvedProxy{
 			HTTPSProxy: "https://proxy:3128",
 		},
 	}
 
 	tests := []struct {
 		name                string
-		proxyResolver       common.ProxyResolver
+		proxyResolver       proxyconfig.ProxyResolver
 		existingConfig      map[string]interface{}
 		expected            map[string]interface{}
 		expectErrorContains string
@@ -78,7 +77,7 @@ func TestObserveComponentProxyTrustedCA(t *testing.T) {
 		},
 		{
 			name:                "proxy resolver error propagates error and returns existing config",
-			proxyResolver:       &fake.ProxyResolver{Err: fmt.Errorf("not yet observed")},
+			proxyResolver:       &proxyfake.ProxyResolver{Err: fmt.Errorf("not yet observed")},
 			existingConfig:      expectedConfig,
 			expected:            expectedConfig,
 			expectErrorContains: "not yet observed",

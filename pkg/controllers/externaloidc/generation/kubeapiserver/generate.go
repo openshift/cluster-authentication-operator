@@ -13,6 +13,8 @@ import (
 	"time"
 
 	configv1 "github.com/openshift/api/config/v1"
+	"github.com/openshift/cluster-authentication-operator/pkg/controllers/common"
+	"github.com/openshift/library-go/pkg/operator/externaloidc"
 	"github.com/openshift/library-go/pkg/operator/resource/retry"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -37,7 +39,6 @@ type oidcGenerationState struct {
 }
 
 const (
-	configNamespace                 = "openshift-config"
 	kindAuthenticationConfiguration = "AuthenticationConfiguration"
 	oidcDiscoveryEndpointPath       = "/.well-known/openid-configuration"
 )
@@ -45,14 +46,14 @@ const (
 type validationFunc func(*apiserverv1beta1.AuthenticationConfiguration) error
 
 type AuthenticationConfigurationGenerator struct {
-	configMapLister corev1listers.ConfigMapLister
-	validationFn    validationFunc
+	resolveCA    externaloidc.CertificateAuthorityResolver
+	validationFn validationFunc
 }
 
 func NewAuthenticationConfigurationGenerator(cmlister corev1listers.ConfigMapLister) *AuthenticationConfigurationGenerator {
 	return &AuthenticationConfigurationGenerator{
-		configMapLister: cmlister,
-		validationFn:    validateApiserverAuthenticationConfiguration,
+		resolveCA:    common.NewOIDCIssuerCAResolver(cmlister),
+		validationFn: validateApiserverAuthenticationConfiguration,
 	}
 }
 
@@ -68,7 +69,7 @@ func (acg *AuthenticationConfigurationGenerator) GenerateAuthenticationConfigura
 
 	errs := []error{}
 	for _, provider := range auth.Spec.OIDCProviders {
-		jwt, err := generateJWTForProvider(provider, acg.configMapLister, auth.Spec.ServiceAccountIssuer)
+		jwt, err := generateJWTForProvider(provider, acg.resolveCA, auth.Spec.ServiceAccountIssuer)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -90,10 +91,10 @@ func (acg *AuthenticationConfigurationGenerator) GenerateAuthenticationConfigura
 	return authConfig, nil
 }
 
-func generateJWTForProvider(provider configv1.OIDCProvider, configMapLister corev1listers.ConfigMapLister, serviceAccountIssuer string) (apiserverv1beta1.JWTAuthenticator, error) {
+func generateJWTForProvider(provider configv1.OIDCProvider, resolveCA externaloidc.CertificateAuthorityResolver, serviceAccountIssuer string) (apiserverv1beta1.JWTAuthenticator, error) {
 	out := apiserverv1beta1.JWTAuthenticator{}
 
-	issuer, err := generateIssuer(provider.Issuer, configMapLister, serviceAccountIssuer)
+	issuer, err := generateIssuer(provider.Issuer, resolveCA, serviceAccountIssuer)
 	if err != nil {
 		return apiserverv1beta1.JWTAuthenticator{}, fmt.Errorf("generating issuer for provider %q: %v", provider.Name, err)
 	}
@@ -125,7 +126,7 @@ func generateJWTForProvider(provider configv1.OIDCProvider, configMapLister core
 	return out, nil
 }
 
-func generateIssuer(issuer configv1.TokenIssuer, configMapLister corev1listers.ConfigMapLister, serviceAccountIssuer string) (apiserverv1beta1.Issuer, error) {
+func generateIssuer(issuer configv1.TokenIssuer, resolveCA externaloidc.CertificateAuthorityResolver, serviceAccountIssuer string) (apiserverv1beta1.Issuer, error) {
 	out := apiserverv1beta1.Issuer{}
 
 	if len(serviceAccountIssuer) > 0 {
@@ -167,7 +168,7 @@ func generateIssuer(issuer configv1.TokenIssuer, configMapLister corev1listers.C
 		out.DiscoveryURL = &issuer.DiscoveryURL
 	}
 	if len(issuer.CertificateAuthority.Name) > 0 {
-		ca, err := getCertificateAuthorityFromConfigMap(issuer.CertificateAuthority.Name, configMapLister)
+		ca, err := resolveCA(issuer.CertificateAuthority.Name)
 		if err != nil {
 			return apiserverv1beta1.Issuer{}, fmt.Errorf("getting CertificateAuthority for issuer: %v", err)
 		}
@@ -175,20 +176,6 @@ func generateIssuer(issuer configv1.TokenIssuer, configMapLister corev1listers.C
 	}
 
 	return out, nil
-}
-
-func getCertificateAuthorityFromConfigMap(name string, configMapLister corev1listers.ConfigMapLister) (string, error) {
-	caConfigMap, err := configMapLister.ConfigMaps(configNamespace).Get(name)
-	if err != nil {
-		return "", fmt.Errorf("could not retrieve auth configmap %s/%s to check CA bundle: %v", configNamespace, name, err)
-	}
-
-	caData, ok := caConfigMap.Data["ca-bundle.crt"]
-	if !ok || len(caData) == 0 {
-		return "", fmt.Errorf("configmap %s/%s key \"ca-bundle.crt\" missing or empty", configNamespace, name)
-	}
-
-	return caData, nil
 }
 
 func generateClaimMappings(claimMappings configv1.TokenClaimMappings, issuerURL string, state *oidcGenerationState) (apiserverv1beta1.ClaimMappings, error) {

@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMapList
+items:
+- apiVersion: v1
+  kind: ConfigMap
+  metadata:
+    name: auth-config-1
+    namespace: openshift-kube-apiserver
+- apiVersion: v1
+  kind: ConfigMap
+  metadata:
+    name: config-1
+    namespace: openshift-kube-apiserver
+  data:
+    config.yaml: |
+      {"oauthMetadataFile":"","apiServerArguments":{"authentication-config":["/etc/kubernetes/static-pod-resources/configmaps/auth-config/auth-config.json"]}}

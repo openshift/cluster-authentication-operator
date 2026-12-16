@@ -19,7 +19,8 @@ import (
 	"github.com/openshift/library-go/pkg/operator/events"
 	"github.com/openshift/library-go/pkg/operator/resourcesynccontroller"
 
-	"github.com/openshift/cluster-authentication-operator/pkg/controllers/common/fake"
+	"github.com/openshift/cluster-authentication-operator/pkg/controllers/common"
+	"github.com/openshift/cluster-authentication-operator/pkg/controllers/common/fakeinformer"
 	"github.com/openshift/cluster-authentication-operator/pkg/controllers/configobservation"
 )
 
@@ -196,7 +197,6 @@ func TestObserveIdentityProviders(t *testing.T) {
 			}
 
 			syncerData := tt.previousSyncerData
-			proxyResolver := &fake.ProxyResolver{}
 			listers := configobservation.Listers{
 				ConfigMapLister: corelistersv1.NewConfigMapLister(indexer),
 				SecretsLister:   corelistersv1.NewSecretLister(indexer),
@@ -205,7 +205,8 @@ func TestObserveIdentityProviders(t *testing.T) {
 			}
 			eventsRecorder := events.NewInMemoryRecorder(t.Name(), clocktesting.NewFakePassiveClock(time.Now()))
 
-			got, errs := NewObserveIdentityProviders(proxyResolver)(listers, eventsRecorder, tt.previouslyObservedConfig)
+			proxyResolver := common.NewAuthProxyResolver(disabledAuthProxy, &fakeinformer.Authentication{}, listers.ConfigMapLister)
+			got, errs := NewObserveIdentityProviders(&proxyResolver)(listers, eventsRecorder, tt.previouslyObservedConfig)
 
 			if len(errs) > 0 {
 				t.Errorf("Expected 0 errors, got %v.", errs)

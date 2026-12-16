@@ -6,16 +6,15 @@ import (
 
 	"github.com/openshift/library-go/pkg/operator/configobserver"
 	"github.com/openshift/library-go/pkg/operator/events"
+	"github.com/openshift/library-go/pkg/operator/proxyconfig"
 
 	"github.com/openshift/cluster-authentication-operator/pkg/controllers/common"
 )
 
 var proxyTrustedCAPath = []string{"oauthConfig", "proxyTrustedCA"}
 
-const proxyTrustedCAFile = "/var/config/system/configmaps/v4-0-config-system-auth-proxy-ca/ca-bundle.crt"
-
 type componentProxyTrustedCAObserver struct {
-	proxyResolver common.ProxyResolver
+	proxyResolver proxyconfig.ProxyResolver
 }
 
 // NewObserveComponentProxyTrustedCA returns an observer that sets oauthConfig.proxyTrustedCA to
@@ -23,7 +22,7 @@ type componentProxyTrustedCAObserver struct {
 // Authentication CR specifies a proxy trustedCA configmap and the corresponding feature gate is
 // enabled. The path points to the configmap volume mount managed by the deployment controller
 // (v4-0-config-system-auth-proxy-ca).
-func NewObserveComponentProxyTrustedCA(proxyResolver common.ProxyResolver) configobserver.ObserveConfigFunc {
+func NewObserveComponentProxyTrustedCA(proxyResolver proxyconfig.ProxyResolver) configobserver.ObserveConfigFunc {
 	return (&componentProxyTrustedCAObserver{
 		proxyResolver: proxyResolver,
 	}).ObserveComponentProxyTrustedCA
@@ -46,9 +45,9 @@ func (o *componentProxyTrustedCAObserver) ObserveComponentProxyTrustedCA(_ confi
 
 	observedConfig := map[string]interface{}{}
 	var observedValue interface{}
-	if len(proxy.TrustedCAName) > 0 {
-		observedValue = proxyTrustedCAFile
-		if err := unstructured.SetNestedField(observedConfig, proxyTrustedCAFile, proxyTrustedCAPath...); err != nil {
+	if len(proxy.TrustedCA.Name) > 0 {
+		observedValue = common.ComponentProxyCAFilePath
+		if err := unstructured.SetNestedField(observedConfig, observedValue, proxyTrustedCAPath...); err != nil {
 			return existingConfig, []error{err}
 		}
 	}

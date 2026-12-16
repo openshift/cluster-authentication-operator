@@ -17,6 +17,7 @@ import (
 	"github.com/openshift/library-go/pkg/operator/configobserver/featuregates"
 	"github.com/openshift/library-go/pkg/operator/events"
 	"github.com/openshift/library-go/pkg/operator/externaloidc"
+	"github.com/openshift/library-go/pkg/operator/proxyconfig"
 	"github.com/openshift/library-go/pkg/operator/v1helpers"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -126,7 +127,7 @@ func newAuthConfigGenerator(
 	secretLister corev1listers.SecretLister,
 	deploymentLister appsv1listers.DeploymentLister,
 	featureGates featuregates.FeatureGate,
-	proxyResolver common.ProxyResolver,
+	proxyResolver proxyconfig.ProxyResolver,
 ) authConfigGenerator {
 	if common.ExternalOIDCWebhookArchitectureRequired(featureGates) {
 		var genOptions []externaloidc.GeneratorOption
@@ -135,7 +136,7 @@ func newAuthConfigGenerator(
 				externaloidc.WithExternalClaimsSourcing(clientSecretResolver(secretLister)),
 			)
 		}
-		// When the auth proxy is disabled the resolver returns an empty TrustedCAName,
+		// When the auth proxy is disabled the resolver returns an empty TrustedCA,
 		// so there is no need to check the feature flag here.
 		genOptions = append(genOptions,
 			externaloidc.WithTrustedCAFilePath(func() (string, error) {
@@ -143,7 +144,7 @@ func newAuthConfigGenerator(
 				if err != nil {
 					return "", fmt.Errorf("failed to resolve external OIDC proxy config: %w", err)
 				}
-				if proxy.TrustedCAName == "" {
+				if proxy.TrustedCA.Name == "" {
 					return "", nil
 				}
 
@@ -180,7 +181,7 @@ func newAuthConfigGenerator(
 			}),
 		)
 		oauthGenerator := externaloidc.NewAuthenticationConfigurationGenerator(
-			certificateAuthorityResolver(configMapLister), genOptions...,
+			common.NewOIDCIssuerCAResolver(configMapLister), genOptions...,
 		)
 		return func(auth *configv1.Authentication) (runtime.Object, error) {
 			return oauthGenerator.Generate(&auth.Spec)
@@ -282,22 +283,6 @@ func (c *externalOIDCController) getExistingApplyConfig() (*corev1ac.ConfigMapAp
 	}
 
 	return existingCMApplyConfig, nil
-}
-
-func certificateAuthorityResolver(configMapLister corev1listers.ConfigMapLister) externaloidc.CertificateAuthorityResolver {
-	return func(name string) (string, error) {
-		configMap, err := configMapLister.ConfigMaps(configNamespace).Get(name)
-		if err != nil {
-			return "", fmt.Errorf("could not retrieve auth configmap %s/%s to check CA bundle: %w", configNamespace, name, err)
-		}
-
-		certificateAuthority, ok := configMap.Data["ca-bundle.crt"]
-		if !ok || len(certificateAuthority) == 0 {
-			return "", fmt.Errorf("configmap %s/%s key \"ca-bundle.crt\" missing or empty", configNamespace, name)
-		}
-
-		return certificateAuthority, nil
-	}
 }
 
 func clientSecretResolver(secretLister corev1listers.SecretLister) externaloidc.ClientSecretResolver {

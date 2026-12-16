@@ -2,14 +2,13 @@ package common
 
 import (
 	"errors"
-	"net/url"
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/types"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -18,8 +17,6 @@ import (
 
 	operatorv1 "github.com/openshift/api/operator/v1"
 	operatorv1listers "github.com/openshift/client-go/operator/listers/operator/v1"
-
-	"github.com/openshift/cluster-authentication-operator/pkg/internal/transporttest"
 )
 
 var (
@@ -55,11 +52,12 @@ func TestResolveProxy(t *testing.T) {
 		wantErr    string
 	}{
 		{
-			name:    "gate disabled falls back to env",
-			enabled: disabledAuthProxy,
-			lister:  newOperatorAuthLister(proxySet),
-			envHTTP: "http://cluster:3128",
-			want:    ResolvedProxy{HTTPProxy: "http://cluster:3128"},
+			name:       "gate disabled falls back to env",
+			enabled:    disabledAuthProxy,
+			lister:     newOperatorAuthLister(proxySet),
+			envHTTP:    "http://cluster:3128",
+			envNoProxy: " example.org, ,localhost,, ",
+			want:       ResolvedProxy{HTTPProxy: "http://cluster:3128", NoProxy: []string{"example.org", "localhost"}},
 		},
 		{
 			name:    "enabled callback error propagates",
@@ -92,9 +90,9 @@ func TestResolveProxy(t *testing.T) {
 			lister:  newOperatorAuthLister(proxySet),
 			envHTTP: "http://should-be-ignored:3128",
 			want: ResolvedProxy{
-				TrustedCAName: "my-ca-bundle",
-				HTTPSProxy:    "http://proxy:3128",
-				NoProxy:       expectedNoProxy(),
+				TrustedCA:  types.NamespacedName{Namespace: "openshift-config", Name: "my-ca-bundle"},
+				HTTPSProxy: "http://proxy:3128",
+				NoProxy:    expectedNoProxy(),
 			},
 		},
 		{
@@ -157,6 +155,11 @@ func TestResolveProxy(t *testing.T) {
 		},
 	}
 
+	// httpproxy also reads the lowercase variants when an uppercase value is empty.
+	for _, key := range []string{"http_proxy", "https_proxy", "no_proxy"} {
+		t.Setenv(key, "")
+	}
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("HTTP_PROXY", tt.envHTTP)
@@ -176,181 +179,8 @@ func TestResolveProxy(t *testing.T) {
 				return
 			}
 
-			if got.HTTPProxy != tt.want.HTTPProxy {
-				t.Errorf("HTTPProxy = %q, want %q", got.HTTPProxy, tt.want.HTTPProxy)
-			}
-			if got.HTTPSProxy != tt.want.HTTPSProxy {
-				t.Errorf("HTTPSProxy = %q, want %q", got.HTTPSProxy, tt.want.HTTPSProxy)
-			}
-			if got.NoProxy != tt.want.NoProxy {
-				t.Errorf("NoProxy = %q, want %q", got.NoProxy, tt.want.NoProxy)
-			}
-			if got.TrustedCAName != tt.want.TrustedCAName {
-				t.Errorf("TrustedCAName = %q, want %q", got.TrustedCAName, tt.want.TrustedCAName)
-			}
-		})
-	}
-}
-
-func TestResolvedProxy_IsProxyConfigured(t *testing.T) {
-	tests := []struct {
-		name  string
-		proxy ResolvedProxy
-		want  bool
-	}{
-		{
-			name:  "both empty",
-			proxy: ResolvedProxy{},
-			want:  false,
-		},
-		{
-			name:  "http proxy set",
-			proxy: ResolvedProxy{HTTPProxy: "http://proxy:3128"},
-			want:  true,
-		},
-		{
-			name:  "https proxy set",
-			proxy: ResolvedProxy{HTTPSProxy: "http://proxy:3128"},
-			want:  true,
-		},
-		{
-			name:  "both set",
-			proxy: ResolvedProxy{HTTPProxy: "http://proxy:3128", HTTPSProxy: "http://proxy:3129"},
-			want:  true,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.proxy.IsProxyConfigured(); got != tt.want {
-				t.Errorf("IsProxyConfigured() = %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestResolvedProxy_ProxyFunc(t *testing.T) {
-	httpsURL := transporttest.MustParseURL(t, "https://idp.example.com/.well-known/openid-configuration")
-	httpURL := transporttest.MustParseURL(t, "http://idp.example.com/callback")
-
-	tests := []struct {
-		name         string
-		enabled      func() (bool, error)
-		authLister   operatorv1listers.AuthenticationLister
-		reqURL       *url.URL
-		wantProxyURL string
-	}{
-		{
-			name:    "feature gate disabled returns nil proxy (no env)",
-			enabled: disabledAuthProxy,
-			authLister: newOperatorAuthLister(&operatorv1.Authentication{
-				ObjectMeta: metav1.ObjectMeta{Name: "cluster"},
-				Spec: operatorv1.AuthenticationSpec{
-					Proxy: operatorv1.AuthenticationProxyConfig{
-						HTTPSProxy: "http://should-not-be-used:3128",
-					},
-				},
-			}),
-			reqURL: httpsURL,
-		},
-		{
-			name:    "feature gate enabled but no proxy configured returns nil proxy (no env)",
-			enabled: enabledAuthProxy,
-			authLister: newOperatorAuthLister(&operatorv1.Authentication{
-				ObjectMeta: metav1.ObjectMeta{Name: "cluster"},
-			}),
-			reqURL: httpsURL,
-		},
-		{
-			name:    "feature gate enabled with httpsProxy configured returns proxy for https request",
-			enabled: enabledAuthProxy,
-			authLister: newOperatorAuthLister(&operatorv1.Authentication{
-				ObjectMeta: metav1.ObjectMeta{Name: "cluster"},
-				Spec: operatorv1.AuthenticationSpec{
-					Proxy: operatorv1.AuthenticationProxyConfig{
-						HTTPSProxy: "http://proxy.corp.example.com:3128",
-					},
-				},
-			}),
-			reqURL:       httpsURL,
-			wantProxyURL: "http://proxy.corp.example.com:3128",
-		},
-		{
-			name:    "feature gate enabled with httpProxy configured returns proxy for http request",
-			enabled: enabledAuthProxy,
-			authLister: newOperatorAuthLister(&operatorv1.Authentication{
-				ObjectMeta: metav1.ObjectMeta{Name: "cluster"},
-				Spec: operatorv1.AuthenticationSpec{
-					Proxy: operatorv1.AuthenticationProxyConfig{
-						HTTPProxy: "http://proxy.corp.example.com:3128",
-					},
-				},
-			}),
-			reqURL:       httpURL,
-			wantProxyURL: "http://proxy.corp.example.com:3128",
-		},
-		{
-			name:    "httpsProxy configured does not proxy http requests",
-			enabled: enabledAuthProxy,
-			authLister: newOperatorAuthLister(&operatorv1.Authentication{
-				ObjectMeta: metav1.ObjectMeta{Name: "cluster"},
-				Spec: operatorv1.AuthenticationSpec{
-					Proxy: operatorv1.AuthenticationProxyConfig{
-						HTTPSProxy: "http://proxy.corp.example.com:3128",
-					},
-				},
-			}),
-			reqURL: httpURL,
-		},
-		{
-			name:    "httpProxy configured does not proxy https requests",
-			enabled: enabledAuthProxy,
-			authLister: newOperatorAuthLister(&operatorv1.Authentication{
-				ObjectMeta: metav1.ObjectMeta{Name: "cluster"},
-				Spec: operatorv1.AuthenticationSpec{
-					Proxy: operatorv1.AuthenticationProxyConfig{
-						HTTPProxy: "http://proxy.corp.example.com:3128",
-					},
-				},
-			}),
-			reqURL: httpsURL,
-		},
-		{
-			name:    "noProxy match returns nil proxy",
-			enabled: enabledAuthProxy,
-			authLister: newOperatorAuthLister(&operatorv1.Authentication{
-				ObjectMeta: metav1.ObjectMeta{Name: "cluster"},
-				Spec: operatorv1.AuthenticationSpec{
-					Proxy: operatorv1.AuthenticationProxyConfig{
-						HTTPSProxy: "http://proxy.corp.example.com:3128",
-						NoProxy:    []string{httpURL.Host},
-					},
-				},
-			}),
-			reqURL: httpsURL,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("HTTP_PROXY", "")
-			t.Setenv("HTTPS_PROXY", "")
-			t.Setenv("NO_PROXY", "")
-
-			proxy, err := ResolveProxy(tt.enabled, tt.authLister)
-			if err != nil {
-				t.Fatalf("unexpected resolve error: %v", err)
-			}
-			proxyURL, err := proxy.ProxyFunc()(tt.reqURL)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-
-			var gotProxyURL string
-			if proxyURL != nil {
-				gotProxyURL = proxyURL.String()
-			}
-			if gotProxyURL != tt.wantProxyURL {
-				t.Errorf("proxy URL = %q, want %q", gotProxyURL, tt.wantProxyURL)
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("unexpected resolved proxy (-want +got):\n%s", diff)
 			}
 		})
 	}
@@ -358,15 +188,16 @@ func TestResolvedProxy_ProxyFunc(t *testing.T) {
 
 func TestProxyEnvVars(t *testing.T) {
 	tests := []struct {
-		name                           string
-		httpProxy, httpsProxy, noProxy string
-		want                           []corev1.EnvVar
+		name                  string
+		httpProxy, httpsProxy string
+		noProxy               []string
+		want                  []corev1.EnvVar
 	}{
 		{
 			name:       "all proxy values",
 			httpProxy:  "http://proxy.example.com:8080",
 			httpsProxy: "https://proxy.example.com:8443",
-			noProxy:    ".svc,localhost",
+			noProxy:    []string{".svc", "localhost"},
 			want: []corev1.EnvVar{
 				{Name: "NO_PROXY", Value: ".svc,localhost"},
 				{Name: "HTTP_PROXY", Value: "http://proxy.example.com:8080"},
@@ -409,13 +240,13 @@ func (l *errorAuthLister) Get(_ string) (*operatorv1.Authentication, error) {
 	return nil, l.err
 }
 
-func expectedNoProxy(extra ...string) string {
+func expectedNoProxy(extra ...string) []string {
 	entries := sets.New[string](".cluster.local", ".cluster.local.", ".svc", ".svc.", "127.0.0.1", "localhost", "localhost.")
 	if host := os.Getenv("KUBERNETES_SERVICE_HOST"); host != "" {
 		entries.Insert(host)
 	}
 	entries.Insert(extra...)
-	return strings.Join(sets.List(entries), ",")
+	return sets.List(entries)
 }
 
 func TestDeploymentRolledOutWithVolume(t *testing.T) {
