@@ -39,7 +39,6 @@ import (
 	"github.com/openshift/cluster-authentication-operator/pkg/controllers/common"
 	"github.com/openshift/cluster-authentication-operator/pkg/controllers/common/arguments"
 	oauthapiconfigobservercontroller "github.com/openshift/cluster-authentication-operator/pkg/operator/configobservation/configobservercontroller"
-	"github.com/openshift/cluster-authentication-operator/pkg/transport"
 )
 
 // nodeCountFunction a function to return count of nodes
@@ -608,7 +607,7 @@ func (c *OAuthAPIServerWorkload) syncComponentProxy(proxy common.ResolvedProxy, 
 
 	// Fail fast if the source configmap doesn't exist yet or lacks CA data,
 	// rather than registering a sync rule for a source that isn't ready.
-	if _, err := transport.LoadCAData(c.sourceConfigMapLister, proxy.TrustedCAName, "ca-bundle.crt"); err != nil {
+	if _, err := common.LoadCAData(c.sourceConfigMapLister, proxy.TrustedCAName, "ca-bundle.crt"); err != nil {
 		return nil, fmt.Errorf("proxy trustedCA configmap \"openshift-config/%s\" is not ready: %w", proxy.TrustedCAName, err)
 	}
 

@@ -26,7 +26,6 @@ import (
 
 	"github.com/openshift/cluster-authentication-operator/pkg/controllers/common"
 	"github.com/openshift/cluster-authentication-operator/pkg/libs/endpointaccessible"
-	"github.com/openshift/cluster-authentication-operator/pkg/transport"
 )
 
 // NewOAuthRouteCheckController returns a controller that checks the health of authentication route.
@@ -66,7 +65,7 @@ func NewOAuthRouteCheckController(
 		return getOAuthRouteTLSConfig(cmLister, configNSCMLister, secretLister, ingressLister, systemCABundle, proxy.TrustedCAName)
 	}
 
-	getProxyFn := transport.ProxyFunc(func(reqURL *url.URL) (*url.URL, error) {
+	getProxyFn := endpointaccessible.ProxyFunc(func(reqURL *url.URL) (*url.URL, error) {
 		proxy, err := proxyResolver.ResolveProxy()
 		if err != nil {
 			return nil, err
@@ -289,7 +288,7 @@ func getOAuthRouteTLSConfig(cmLister, configNSCMLister corev1listers.ConfigMapLi
 	}
 
 	if len(trustedCAName) > 0 {
-		caData, err := transport.LoadCAData(configNSCMLister, trustedCAName, "ca-bundle.crt")
+		caData, err := common.LoadCAData(configNSCMLister, trustedCAName, "ca-bundle.crt")
 		if err != nil {
 			return nil, fmt.Errorf("failed to load proxy trustedCA from \"openshift-config/%s\": %w", trustedCAName, err)
 		}

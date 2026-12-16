@@ -2,6 +2,7 @@ package common
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 
@@ -15,7 +16,6 @@ import (
 
 	operatorv1 "github.com/openshift/api/operator/v1"
 	operatorv1listers "github.com/openshift/client-go/operator/listers/operator/v1"
-	"github.com/openshift/cluster-authentication-operator/pkg/transport"
 )
 
 const (
@@ -40,7 +40,7 @@ func (p ResolvedProxy) IsProxyConfigured() bool {
 }
 
 // ProxyFunc returns a function that resolves the proxy URL for a given request URL.
-func (p ResolvedProxy) ProxyFunc() transport.ProxyFunc {
+func (p ResolvedProxy) ProxyFunc() func(reqURL *url.URL) (*url.URL, error) {
 	c := httpproxy.Config{
 		HTTPProxy:  p.HTTPProxy,
 		HTTPSProxy: p.HTTPSProxy,

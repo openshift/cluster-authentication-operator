@@ -25,7 +25,6 @@ import (
 	routev1listers "github.com/openshift/client-go/route/listers/route/v1"
 	"github.com/openshift/cluster-authentication-operator/bindata"
 	"github.com/openshift/cluster-authentication-operator/pkg/controllers/common"
-	"github.com/openshift/cluster-authentication-operator/pkg/transport"
 	bootstrap "github.com/openshift/library-go/pkg/authentication/bootstrapauthenticator"
 	"github.com/openshift/library-go/pkg/controller/factory"
 	"github.com/openshift/library-go/pkg/operator/apiserver/controller/workload"
@@ -353,7 +352,7 @@ func (c *oauthServerDeploymentSyncer) syncComponentProxyCA(trustedCAName string,
 
 	// Fail fast if the source configmap doesn't exist yet or lacks CA data,
 	// rather than registering a sync rule for a source that isn't ready.
-	if _, err := transport.LoadCAData(c.sourceConfigMapLister, trustedCAName, "ca-bundle.crt"); err != nil {
+	if _, err := common.LoadCAData(c.sourceConfigMapLister, trustedCAName, "ca-bundle.crt"); err != nil {
 		return fmt.Errorf("proxy trustedCA configmap \"openshift-config/%s\" is not ready: %w", trustedCAName, err)
 	}
 

@@ -16,11 +16,13 @@ import (
 
 	operatorv1 "github.com/openshift/api/operator/v1"
 	applyoperatorv1 "github.com/openshift/client-go/operator/applyconfigurations/operator/v1"
-	"github.com/openshift/cluster-authentication-operator/pkg/transport"
 	"github.com/openshift/library-go/pkg/controller/factory"
 	"github.com/openshift/library-go/pkg/operator/events"
 	"github.com/openshift/library-go/pkg/operator/v1helpers"
 )
+
+// ProxyFunc returns the proxy URL for a given request URL.
+type ProxyFunc func(reqURL *url.URL) (*url.URL, error)
 
 type endpointAccessibleController struct {
 	controllerInstanceName string
@@ -29,7 +31,7 @@ type endpointAccessibleController struct {
 	getTLSConfigFn         EndpointTLSConfigFunc
 	// Only a proxy function is needed, not the full proxy config with trusted
 	// CA, because this controller skips TLS verification (InsecureSkipVerify).
-	getProxyFn                transport.ProxyFunc
+	getProxyFn                ProxyFunc
 	availableConditionName    string
 	endpointCheckDisabledFunc EndpointCheckDisabledFunc
 }
@@ -59,7 +61,7 @@ func NewEndpointAccessibleControllerWithProxy(
 	operatorClient v1helpers.OperatorClient,
 	endpointListFn EndpointListFunc,
 	getTLSConfigFn EndpointTLSConfigFunc,
-	getProxyFn transport.ProxyFunc,
+	getProxyFn ProxyFunc,
 	endpointCheckDisabledFunc EndpointCheckDisabledFunc,
 	triggers []factory.Informer,
 	recorder events.Recorder,
@@ -72,7 +74,7 @@ func newEndpointAccessibleController(
 	operatorClient v1helpers.OperatorClient,
 	endpointListFn EndpointListFunc,
 	getTLSConfigFn EndpointTLSConfigFunc,
-	getProxyFn transport.ProxyFunc,
+	getProxyFn ProxyFunc,
 	endpointCheckDisabledFunc EndpointCheckDisabledFunc,
 	triggers []factory.Informer,
 	recorder events.Recorder,
