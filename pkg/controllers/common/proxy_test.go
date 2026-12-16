@@ -18,8 +18,6 @@ import (
 
 	operatorv1 "github.com/openshift/api/operator/v1"
 	operatorv1listers "github.com/openshift/client-go/operator/listers/operator/v1"
-
-	"github.com/openshift/cluster-authentication-operator/pkg/internal/transporttest"
 )
 
 var (
@@ -229,8 +227,8 @@ func TestResolvedProxy_IsProxyConfigured(t *testing.T) {
 }
 
 func TestResolvedProxy_ProxyFunc(t *testing.T) {
-	httpsURL := transporttest.MustParseURL(t, "https://idp.example.com/.well-known/openid-configuration")
-	httpURL := transporttest.MustParseURL(t, "http://idp.example.com/callback")
+	httpsURL := mustParseURL(t, "https://idp.example.com/.well-known/openid-configuration")
+	httpURL := mustParseURL(t, "http://idp.example.com/callback")
 
 	tests := []struct {
 		name         string
@@ -517,4 +515,13 @@ func TestDeploymentRolledOutWithVolume(t *testing.T) {
 			}
 		})
 	}
+}
+
+func mustParseURL(t *testing.T, rawURL string) *url.URL {
+	t.Helper()
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		t.Fatalf("failed to parse URL %q: %v", rawURL, err)
+	}
+	return u
 }

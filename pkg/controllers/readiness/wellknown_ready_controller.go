@@ -23,8 +23,8 @@ import (
 	routeinformer "github.com/openshift/client-go/route/informers/externalversions/route/v1"
 	routev1lister "github.com/openshift/client-go/route/listers/route/v1"
 	"github.com/openshift/cluster-authentication-operator/pkg/controllers/common"
-	"github.com/openshift/cluster-authentication-operator/pkg/transport"
 	"github.com/openshift/library-go/pkg/controller/factory"
+	"github.com/openshift/library-go/pkg/network/httptransport"
 	"github.com/openshift/library-go/pkg/operator/events"
 	"github.com/openshift/library-go/pkg/operator/v1helpers"
 
@@ -227,7 +227,10 @@ func (c *wellKnownReadyController) isWellknownEndpointsReady(ctx context.Context
 	}
 
 	// pass the KAS service name for SNI
-	rt, err := transport.TransportFor("kubernetes.default.svc", caData, nil, nil)
+	rt, err := httptransport.NewRoundTripper(
+		httptransport.WithServerName("kubernetes.default.svc"),
+		httptransport.WithCAData("service account ca.crt", caData),
+	)
 	if err != nil {
 		return false, fmt.Errorf("failed to build transport for SA ca.crt: %v", err)
 	}

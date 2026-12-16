@@ -14,7 +14,6 @@ import (
 	operatorv1informers "github.com/openshift/client-go/operator/informers/externalversions/operator/v1"
 	operatorv1listers "github.com/openshift/client-go/operator/listers/operator/v1"
 
-	"github.com/openshift/cluster-authentication-operator/pkg/transport"
 	"github.com/openshift/library-go/pkg/network/httptransport"
 )
 
@@ -53,7 +52,7 @@ func WithCAFromConfigMap(name, key string) TransportOption {
 		if len(name) == 0 {
 			return nil
 		}
-		data, err := transport.LoadCAData(cmLister, name, key)
+		data, err := LoadCAData(cmLister, name, key)
 		if err != nil {
 			return err
 		}
@@ -127,7 +126,7 @@ func (r *AuthProxyResolver) NewTransport(opts ...TransportOption) (http.RoundTri
 func NewTransport(configMapLister corelistersv1.ConfigMapLister, proxy ResolvedProxy, opts ...TransportOption) (http.RoundTripper, error) {
 	var cfg transportConfig
 	if len(proxy.TrustedCAName) > 0 {
-		proxyCA, err := transport.LoadCAData(configMapLister, proxy.TrustedCAName, "ca-bundle.crt")
+		proxyCA, err := LoadCAData(configMapLister, proxy.TrustedCAName, "ca-bundle.crt")
 		if err != nil {
 			return nil, err
 		}
