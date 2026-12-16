@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/davecgh/go-spew/spew"
-	"k8s.io/apimachinery/pkg/util/wait"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
@@ -67,7 +66,7 @@ func NewServiceCAController(
 			kubeInformersForTargetNamespace.Core().V1().ConfigMaps().Informer(),
 		).
 		WithInformers(common.AuthConfigCheckerInformers[factory.Informer](&authConfigChecker)...).
-		ResyncEvery(wait.Jitter(time.Minute, 1.0)).
+		WithAdaptiveResync(time.Minute, 30*time.Minute).
 		WithSync(c.sync).
 		ToController(c.controllerInstanceName, recorder.WithComponentSuffix("service-ca-controller"))
 }

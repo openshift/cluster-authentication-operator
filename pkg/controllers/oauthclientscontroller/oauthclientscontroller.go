@@ -76,7 +76,7 @@ func NewOAuthClientsSwitchedController(
 			WithInformers(
 				operatorConfigInformers.Config().V1().Ingresses().Informer(),
 			).
-			ResyncEvery(wait.Jitter(time.Minute, 1.0))
+			WithAdaptiveResync(time.Minute, 30*time.Minute)
 	}
 
 	switchConditionFn := func() (bool, error) {

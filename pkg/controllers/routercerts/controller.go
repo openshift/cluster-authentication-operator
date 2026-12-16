@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"k8s.io/apimachinery/pkg/util/sets"
-	"k8s.io/apimachinery/pkg/util/wait"
 	corev1informers "k8s.io/client-go/informers/core/v1"
 	corev1clients "k8s.io/client-go/kubernetes/typed/core/v1"
 	corev1listers "k8s.io/client-go/listers/core/v1"
@@ -94,7 +93,7 @@ func NewRouterCertsDomainValidationController(
 		).
 		WithSync(controller.sync).
 		WithSyncDegradedOnError(operatorClient).
-		ResyncEvery(wait.Jitter(time.Minute, 1.0)).
+		WithAdaptiveResync(time.Minute, 30*time.Minute).
 		ToController("RouterCertsDomainValidationController", eventRecorder) // Don't change what is passed here unless you also remove the old FooDegraded condition
 }
 
