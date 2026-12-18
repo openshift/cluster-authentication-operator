@@ -51,6 +51,21 @@ spec:
           operator: Exists
           effect: NoExecute
           tolerationSeconds: 120
+      initContainers:
+        - name: prepare-ca-trust-bundle
+          image: ${IMAGE}
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/bash
+            - -ec
+          args:
+            - cp -a /etc/pki/ca-trust/extracted/pem/. /var/run/ca-trust/pem/
+          securityContext:
+            readOnlyRootFilesystem: true
+            runAsUser: 0
+          volumeMounts:
+            - mountPath: /var/run/ca-trust/pem
+              name: ca-trust-pem
       containers:
         - name: oauth-openshift
           image: ${IMAGE}
@@ -73,8 +88,8 @@ spec:
               protocol: TCP
           securityContext:
             privileged: true
-            readOnlyRootFilesystem: false # because of the `cp` in args
-            runAsUser: 0 # because /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem is only writable by root
+            readOnlyRootFilesystem: true
+            runAsUser: 0 # needed to update the mounted system trust bundle
           volumeMounts:
             - mountPath: /var/run/configmaps/audit
               name: audit-policies
@@ -110,6 +125,8 @@ spec:
             - name: v4-0-config-system-trusted-ca-bundle
               readOnly: true
               mountPath: /var/config/system/configmaps/v4-0-config-system-trusted-ca-bundle
+            - name: ca-trust-pem
+              mountPath: /etc/pki/ca-trust/extracted/pem
           readinessProbe:
             httpGet:
               path: /healthz
@@ -145,6 +162,8 @@ spec:
               cpu: 10m
               memory: 50Mi
       volumes:
+        - name: ca-trust-pem
+          emptyDir: {}
         - name: audit-policies
           configMap:
             name: audit

@@ -25,6 +25,19 @@ spec:
         openshift.io/required-scc: anyuid
     spec:
       serviceAccountName: authentication-operator
+      initContainers:
+      - name: prepare-ca-trust-bundle
+        image: quay.io/openshift/origin-cluster-authentication-operator:v4.0
+        imagePullPolicy: IfNotPresent
+        command: ["/bin/bash", "-ec"]
+        args:
+        - cp -a /etc/pki/ca-trust/extracted/pem/. /var/run/ca-trust/pem-base/
+        securityContext:
+          readOnlyRootFilesystem: true
+          runAsUser: 0
+        volumeMounts:
+        - mountPath: /var/run/ca-trust/pem-base
+          name: ca-trust-pem-base
       containers:
       - name: authentication-operator
         image: quay.io/openshift/origin-cluster-authentication-operator:v4.0
@@ -32,6 +45,8 @@ spec:
         command: ["/bin/bash", "-ec"]
         args:
         - |
+          rm -f /tmp/terminate
+          cp -a /var/run/ca-trust/pem-base/. /etc/pki/ca-trust/extracted/pem/
           if [ -s /var/run/configmaps/trusted-ca-bundle/ca-bundle.crt ]; then
               echo "Copying system trust bundle"
               cp -f /var/run/configmaps/trusted-ca-bundle/ca-bundle.crt /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
@@ -42,8 +57,8 @@ spec:
             memory: 200Mi
             cpu: 20m
         securityContext:
-          readOnlyRootFilesystem: false # because of the `cp` in args
-          runAsUser: 0 # because /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem is only writable by root
+          readOnlyRootFilesystem: true
+          runAsUser: 0 # needed to update the mounted system trust bundle
         volumeMounts:
         - mountPath: /var/run/configmaps/config
           name: config
@@ -52,6 +67,13 @@ spec:
         - mountPath: /var/run/configmaps/trusted-ca-bundle
           name: trusted-ca-bundle
           readOnly: true
+        - mountPath: /etc/pki/ca-trust/extracted/pem
+          name: ca-trust-pem
+        - mountPath: /var/run/ca-trust/pem-base
+          name: ca-trust-pem-base
+          readOnly: true
+        - mountPath: /tmp
+          name: tmp
         - mountPath: /var/run/configmaps/service-ca-bundle
           name: service-ca-bundle
           readOnly: true
@@ -76,6 +98,12 @@ spec:
               fieldPath: metadata.name
         terminationMessagePolicy: FallbackToLogsOnError
       volumes:
+      - name: ca-trust-pem
+        emptyDir: {}
+      - name: ca-trust-pem-base
+        emptyDir: {}
+      - name: tmp
+        emptyDir: {}
       - name: config
         configMap:
           defaultMode: 440

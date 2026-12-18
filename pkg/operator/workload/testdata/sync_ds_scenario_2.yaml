@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   annotations:
     openshiftapiservers.operator.openshift.io/operator-pull-spec: ""
-    operator.openshift.io/spec-hash: "eaa7741231940e5279e2a2e6394a9c6516fcf3ba2573136dcf0319776f21f47d"
+    operator.openshift.io/spec-hash: "dbab4706d88a58306d38bba951ebe02136df6b10a487c537ae1fc25074dcfa62"
   creationTimestamp: ~
   labels:
     apiserver: "true"
@@ -122,6 +122,7 @@ spec:
               memory: 200Mi
           securityContext:
             privileged: true
+            readOnlyRootFilesystem: true
             runAsUser: 0
           terminationMessagePolicy: FallbackToLogsOnError
           volumeMounts:
@@ -146,7 +147,26 @@ spec:
             -
               mountPath: /var/log/oauth-apiserver
               name: audit-dir
+            -
+              mountPath: /etc/pki/ca-trust/extracted/pem
+              name: ca-trust-pem
       initContainers:
+        -
+          args:
+            - cp -a /etc/pki/ca-trust/extracted/pem/. /var/run/ca-trust/pem/
+          command:
+            - /bin/bash
+            - "-ec"
+          imagePullPolicy: IfNotPresent
+          name: prepare-ca-trust-bundle
+          securityContext:
+            readOnlyRootFilesystem: true
+            runAsUser: 0
+          terminationMessagePolicy: FallbackToLogsOnError
+          volumeMounts:
+            -
+              mountPath: /var/run/ca-trust/pem
+              name: ca-trust-pem
         -
           command:
             - sh
@@ -160,6 +180,7 @@ spec:
               memory: 50Mi
           securityContext:
             privileged: true
+            readOnlyRootFilesystem: true
             runAsUser: 0
           terminationMessagePolicy: FallbackToLogsOnError
           volumeMounts:
@@ -187,6 +208,9 @@ spec:
           operator: Exists
           tolerationSeconds: 120
       volumes:
+        -
+          emptyDir: {}
+          name: ca-trust-pem
         -
           configMap:
             name: audit-1
